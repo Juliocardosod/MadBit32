@@ -2,7 +2,7 @@
 #define STATE_MACHINE_H
 
 #include <Arduino.h>
-#include <TFT_eSPI.h>
+#include <M5Cardputer.h>
 
 enum EstadoTela {
     TELA_PRINCIPAL,
@@ -16,12 +16,9 @@ private:
     int opcaoMenuSelecionada;
 
 public:
-    StateMachine() {
-        estadoAtual = TELA_PRINCIPAL;
-        opcaoMenuSelecionada = 0;
-    }
+    StateMachine() : estadoAtual(TELA_PRINCIPAL), opcaoMenuSelecionada(0) {}
 
-    EstadoTela getEstado() {
+    EstadoTela getEstado() const {
         return estadoAtual;
     }
 
@@ -30,34 +27,36 @@ public:
     }
 
     void proximaOpcaoMenu(int maxOpcoes) {
-        opcaoMenuSelecionada = (opcaoMenuSelecionada + 1) % maxOpcoes;
+        if (maxOpcoes > 0) {
+            opcaoMenuSelecionada = (opcaoMenuSelecionada + 1) % maxOpcoes;
+        }
     }
 
-    int getOpcaoSelecionada() {
+    int getOpcaoSelecionada() const {
         return opcaoMenuSelecionada;
     }
 
-    void desenharStatus(TFT_eSPI &tft, int bateria, unsigned long idadeDias) {
-        tft.fillScreen(TFT_BLACK);
-        tft.drawRect(2, 2, 236, 131, TFT_WHITE);
+    void desenharStatus(int bateria, unsigned long idadeDias) {
+        M5Cardputer.Display.fillScreen(BLACK);
+        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
 
-        tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-        tft.setTextSize(1);
-        tft.drawString("=== [ STATUS DO MADBIT32 ] ===", 25, 12);
+        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+        M5Cardputer.Display.setTextSize(1);
+        M5Cardputer.Display.drawString("=== [ STATUS DO MADBIT32 ] ===", 25, 12);
 
-        tft.setTextColor(TFT_WHITE, TFT_BLACK);
-        tft.setCursor(20, 35);
-        tft.printf("Bateria: %d%% (Jovem)\n", bateria);
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.setCursor(20, 35);
+        M5Cardputer.Display.printf("Bateria: %d%% (Jovem)\n", bateria);
         
-        tft.setCursor(20, 55);
-        tft.printf("Idade:   %lu Dias\n", idadeDias);
+        M5Cardputer.Display.setCursor(20, 55);
+        M5Cardputer.Display.printf("Idade:   %lu Dias\n", idadeDias);
         
-        tft.setCursor(20, 75);
-        tft.drawString("Modo:    Showcase (Ativo)", 20, 75);
+        M5Cardputer.Display.setCursor(20, 75);
+        M5Cardputer.Display.drawString("Modo:    Showcase (Ativo)", 20, 75);
 
-        tft.setCursor(20, 105);
-        tft.setTextColor(TFT_GREEN, TFT_BLACK);
-        tft.drawString("[ Pressione botao para voltar ]", 20, 105);
+        M5Cardputer.Display.setCursor(20, 105);
+        M5Cardputer.Display.setTextColor(GREEN, BLACK);
+        M5Cardputer.Display.drawString("[ Pressione botao para voltar ]", 20, 105);
     }
 };
 

@@ -1,94 +1,92 @@
 #include <Arduino.h>
-#include <TFT_eSPI.h>
+#include <M5Cardputer.h>
 #include "personality/PersonalityConfig.h"
 #include "personality/Bitmaps.h"
 #include "AudioRiffs.h"
 #include "GhostTyper.h"
 #include "StateMachine.h"
 
-TFT_eSPI tft = TFT_eSPI();
 GhostTyper ghostTyper;
 StateMachine stateMachine;
 
-unsigned long ultimoCiclo = 0;
-const unsigned long INTERVALO_SHOWCASE_MS = 6000; 
-
 void renderizarMadBit(const uint8_t* bitmap, const char* titulo, const char* mensagem) {
-    if (stateMachine.getEstado() != TELA_PRINCIPAL) return; // Se estiver no menu, não sobrescreve
-
-    tft.fillScreen(TFT_BLACK);
+    M5Cardputer.Display.fillScreen(BLACK);
     
-    tft.drawRect(2, 2, 236, 131, TFT_WHITE);
-    tft.drawRect(4, 4, 232, 127, TFT_WHITE);
+    // Moldura principal da tela
+    M5Cardputer.Display.drawRect(0, 0, 240, 135, WHITE);
+    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
 
-    tft.drawXBitmap(12, 35, bitmap, 64, 32, TFT_GREEN);
+    // Título Superior
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.drawString(titulo, 15, 10);
 
-    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-    tft.setTextSize(1);
-    tft.drawString(titulo, 85, 12);
+    // Avatar 64x64 Centralizado no topo
+    M5Cardputer.Display.drawXBitmap(88, 22, bitmap, 64, 64, GREEN);
 
-    tft.drawRoundRect(82, 30, 148, 85, 4, TFT_WHITE);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.setCursor(88, 38);
-    tft.print(mensagem);
-}
-
-void executarCicloShowcase() {
-    int sorteio = random(0, 3);
-
-    switch(sorteio) {
-        case 0:
-            renderizarMadBit(epd_bitmap_madbit_debochado, "MADBIT :: RIFF", MENSAGENS_SOM_RUIM[0]);
-            tocarRiffRock();
-            break;
-        case 1:
-            renderizarMadBit(epd_bitmap_madbit_sorriso, "MADBIT :: GHOST", MENSAGENS_TRAVESSURA[0]);
-            ghostTyper.digitarMensagem("\\m/ ROCK ON! \\m/");
-            break;
-        case 2:
-            renderizarMadBit(epd_bitmap_madbit_debochado, "MADBIT :: STATUS", MENSAGENS_PRESENCA[0]);
-            tocarSomOssinhos();
-            break;
-    }
+    // Caixa de Mensagem inferior em linha única
+    M5Cardputer.Display.drawRoundRect(10, 90, 220, 35, 4, WHITE);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.setCursor(16, 101);
+    M5Cardputer.Display.print(mensagem);
 }
 
 void setup() {
     Serial.begin(115200);
-    pinMode(BUZZER_PIN, OUTPUT);
+
+    auto cfg = M5.config();
+    M5Cardputer.begin(cfg, true);
+
+    M5Cardputer.Display.setRotation(1);
+    M5Cardputer.Display.setBrightness(128);
+    M5Cardputer.Display.fillScreen(BLACK);
+
+    // SplashScreen / Boot Inicial
+    M5Cardputer.Display.drawRect(0, 0, 240, 135, WHITE);
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.setTextSize(2);
+    M5Cardputer.Display.drawString("MADBIT32", 60, 30);
     
-    tft.init();
-    tft.setRotation(1);
-    tft.fillScreen(TFT_BLACK);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawString("Iniciando sistema...", 55, 75);
+    
+    delay(1000);
 
-    ghostTyper.inicializar();
-
-    Serial.println("========================================");
-    Serial.println("   MADBIT32 - FULL FIRMWARE LOADED");
-    Serial.println("========================================");
+    // Estado inicial fixo na Tela Principal
+    stateMachine.setEstado(TELA_PRINCIPAL);
+    renderizarMadBit(epd_bitmap_madbit_sorriso, "MADBIT :: ONLINE", "Pronto. Use o teclado para comandos.");
 }
 
 void loop() {
-    unsigned long agora = millis();
+    M5Cardputer.update(); 
 
-    // Exemplo de alternância de tela para teste (a cada 12 segundos vai para o Status e volta)
-    if ((agora / 12000) % 2 == 0) {
-        if (stateMachine.getEstado() != TELA_STATUS) {
-            stateMachine.setEstado(TELA_STATUS);
-            stateMachine.desenharStatus(tft, 85, 12); // Bateria 85%, Idade 12 dias
+    // Leitura do teclado por eventos de clique (isChange + isPressed)
+    if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+        Keyboard_Class::KeysState status = M5Cardputer.Keyboard.keysState();
+
+        // Pressionar ENTER: Dispara ação interativa rápida (ex: Toca um Riff)
+        if (status.enter) {
+            renderizarMadBit(epd_bitmap_madbit_debochado, "MADBIT :: RIFF", "Tocando som pesado... \\m/");
+            tocarRiffRock();
+            delay(800);
+            // Retorna para a tela principal automaticamente após o efeito
+            renderizarMadBit(epd_bitmap_madbit_sorriso, "MADBIT :: ONLINE", "Pronto. Use o teclado para comandos.");
         }
-    } else {
-        if (stateMachine.getEstado() != TELA_PRINCIPAL) {
-            stateMachine.setEstado(TELA_PRINCIPAL);
+
+        // Pressionar TAB ou Espaço: Alterna para a Tela de Status
+        for (auto c : status.word) {
+            if (c == '\t' || c == ' ') {
+                if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+                    stateMachine.setEstado(TELA_STATUS);
+                    stateMachine.desenharStatus(85, (millis() / 1000) / 86400); 
+                } else {
+                    stateMachine.setEstado(TELA_PRINCIPAL);
+                    renderizarMadBit(epd_bitmap_madbit_sorriso, "MADBIT :: ONLINE", "Voltei pra base.");
+                }
+            }
         }
     }
 
-    // Executa a rotina do Showcase se estiver na tela principal
-    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        if (agora - ultimoCiclo >= INTERVALO_SHOWCASE_MS) {
-            ultimoCiclo = agora;
-            executarCicloShowcase();
-        }
-    }
-    
-    delay(50);
+    delay(30);
 }
