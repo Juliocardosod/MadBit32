@@ -1,0 +1,55 @@
+#include <cassert>
+#include "StateMachine.h"
+
+int main() {
+    StateMachine nav;
+    assert(nav.getEstado() == TELA_PRINCIPAL);
+    assert(nav.getOpcaoSelecionada() == 0);
+
+    assert(!nav.entrarNaOpcaoMenu());
+    nav.abrirMenu();
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.opcaoAnteriorMenu();
+    assert(nav.getOpcaoSelecionada() == StateMachine::NUM_OPCOES_MENU - 1);
+    nav.proximaOpcaoMenu();
+    assert(nav.getOpcaoSelecionada() == 0);
+
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_STATUS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_CONFIGURACOES);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_POMODORO);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_ORACULO);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_AFINADOR);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_PRINCIPAL);
+    assert(!nav.voltar());
+
+    nav.abrirStatus();
+    assert(nav.getEstado() == TELA_STATUS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_PRINCIPAL);
+}

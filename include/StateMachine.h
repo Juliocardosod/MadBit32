@@ -1,22 +1,33 @@
 #ifndef STATE_MACHINE_H
 #define STATE_MACHINE_H
 
-#include <Arduino.h>
-#include <M5Cardputer.h>
-
 enum EstadoTela {
     TELA_PRINCIPAL,
+    TELA_MENU,
     TELA_STATUS,
-    TELA_MENU_CONFIG
+    TELA_CONFIGURACOES,
+    TELA_AGENDA,
+    TELA_EVENTOS,
+    TELA_POMODORO,
+    TELA_ORACULO,
+    TELA_AFINADOR
 };
 
 class StateMachine {
 private:
     EstadoTela estadoAtual;
+    EstadoTela telaAnterior;
+    EstadoTela telaPaiMenu;
     int opcaoMenuSelecionada;
 
 public:
-    StateMachine() : estadoAtual(TELA_PRINCIPAL), opcaoMenuSelecionada(0) {}
+    enum { NUM_OPCOES_MENU = 7 };
+
+    StateMachine()
+        : estadoAtual(TELA_PRINCIPAL),
+          telaAnterior(TELA_PRINCIPAL),
+          telaPaiMenu(TELA_PRINCIPAL),
+          opcaoMenuSelecionada(0) {}
 
     EstadoTela getEstado() const {
         return estadoAtual;
@@ -26,9 +37,26 @@ public:
         estadoAtual = novoEstado;
     }
 
-    void proximaOpcaoMenu(int maxOpcoes) {
+    void abrirMenu() {
+        telaPaiMenu = estadoAtual;
+        estadoAtual = TELA_MENU;
+    }
+
+    void abrirStatus() {
+        telaAnterior = estadoAtual;
+        estadoAtual = TELA_STATUS;
+    }
+
+    void proximaOpcaoMenu(int maxOpcoes = NUM_OPCOES_MENU) {
         if (maxOpcoes > 0) {
             opcaoMenuSelecionada = (opcaoMenuSelecionada + 1) % maxOpcoes;
+        }
+    }
+
+    void opcaoAnteriorMenu(int maxOpcoes = NUM_OPCOES_MENU) {
+        if (maxOpcoes > 0) {
+            opcaoMenuSelecionada =
+                (opcaoMenuSelecionada + maxOpcoes - 1) % maxOpcoes;
         }
     }
 
@@ -36,27 +64,31 @@ public:
         return opcaoMenuSelecionada;
     }
 
-    void desenharStatus(int bateria, unsigned long idadeDias) {
-        M5Cardputer.Display.fillScreen(BLACK);
-        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    bool entrarNaOpcaoMenu() {
+        if (estadoAtual != TELA_MENU) {
+            return false;
+        }
 
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.drawString("=== [ STATUS DO MADBIT32 ] ===", 25, 12);
+        telaAnterior = TELA_MENU;
+        switch (opcaoMenuSelecionada) {
+            case 0: estadoAtual = TELA_STATUS; break;
+            case 1: estadoAtual = TELA_CONFIGURACOES; break;
+            case 2: estadoAtual = TELA_AGENDA; break;
+            case 3: estadoAtual = TELA_EVENTOS; break;
+            case 4: estadoAtual = TELA_POMODORO; break;
+            case 5: estadoAtual = TELA_ORACULO; break;
+            case 6: estadoAtual = TELA_AFINADOR; break;
+            default: return false;
+        }
+        return true;
+    }
 
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.setCursor(20, 35);
-        M5Cardputer.Display.printf("Bateria: %d%% (Jovem)\n", bateria);
-        
-        M5Cardputer.Display.setCursor(20, 55);
-        M5Cardputer.Display.printf("Idade:   %lu Dias\n", idadeDias);
-        
-        M5Cardputer.Display.setCursor(20, 75);
-        M5Cardputer.Display.drawString("Modo:    Showcase (Ativo)", 20, 75);
-
-        M5Cardputer.Display.setCursor(20, 105);
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawString("[ Pressione botao para voltar ]", 20, 105);
+    bool voltar() {
+        if (estadoAtual == TELA_PRINCIPAL) {
+            return false;
+        }
+        estadoAtual = estadoAtual == TELA_MENU ? telaPaiMenu : telaAnterior;
+        return true;
     }
 };
 
