@@ -1,6 +1,6 @@
-# MadBit32 — Cyberpunk Companion Firmware for M5Cardputer
+# MadBit32 — Buddy motoqueiro, roqueiro e fã de anime para M5Cardputer
 
-**MadBit32** é um firmware para o **M5Cardputer v1.0** (baseado na placa **Stamp-S3A / ESP32-S3**), projetado para transformar o dispositivo em um "Buddy" autônomo, sarcástico e interativo, combinando arte visual estilo pixel-art, síntese de áudio, injeção de texto via Bluetooth (GhostTyper) e navegação direta via teclado mecânico.
+**MadBit32** é um firmware para o **M5Cardputer v1.0** (baseado na placa **Stamp-S3A / ESP32-S3**), projetado para transformar o dispositivo em um buddy autônomo, irônico e interativo, com estética de moto, rock e anime.
 
 ---
 
@@ -8,11 +8,10 @@
 
 A interface foi projetada para otimizar o display IPS ST7789 de **240x135 pixels**:
 
-*   **Layout Centralizado (Tela Principal):**
-    *   **Avatar Pixel Art (64x64):** Posicionado no topo centro (`X=88`, `Y=22`).
-    *   **Título do Sistema:** Topo superior esquerdo (`X=15`, `Y=10`).
-    *   **Caixa de Balão/Status:** Ocupa a faixa inferior (`X=10`, `Y=90`, largura `220`, altura `35`), garantindo legendas e falas de linha única ou mensagens concisas sem sobrepor o avatar.
-*   **Comportamento:** Sem showrooms ou trocas automáticas indesejadas. A interface permanece estável aguardando interações via hardware.
+*   **Tela principal:** sem menus ou atalhos visíveis; o buddy ocupa uma área ampliada (`144x96`), as frases aparecem centralizadas abaixo e os cantos superiores mostram temperatura com ícone de condição climática e o Wi-Fi quando conectado.
+*   **Expressões:** 16 sprites pixel-art, em quatro grupos com quatro variações: ironia, música, barulho e curiosidade. A variação é sorteada sem repetir a última do mesmo grupo.
+*   **Comportamento:** rotinas independentes reagem a eventos do dispositivo. A primeira mede o nível do som ambiente e troca a expressão entre silêncio e barulho.
+*   **Idade do Buddy:** permanece jovem acima de 30% de bateria, ganha marcas entre 21–30%, envelhece mais entre 11–20% e vira esqueletinho até 10%. A fala muda ao entrar ou sair do estágio de esqueletinho.
 
 ---
 
@@ -22,11 +21,12 @@ O controle de navegação e disparo de aplicativos é feito exclusivamente via t
 
 | Tecla / Atalho | Módulo / Ação | Descrição |
 | :--- | :--- | :--- |
-| **`G`** | **GhostTyper (BLE)** | Dispara injeção fantasma de texto via Bluetooth HID. |
-| **`R`** | **Audio Riffs** | Toca um riff de rock/efeito retro através do buzzer interno. |
-| **`S`** / **`TAB`** | **System Status** | Alterna entre a Tela Principal e o painel de métricas do sistema. |
-| **`ENTER`** | **Quick Action** | Dispara uma interação aleatória de voz/som sarcástico. |
-| **`SPACE`** | **Home Reset** | Retorna a interface imediatamente para o modo `ONLINE`. |
+| **Setas `↑` / `↓`** | Navegação | Move a seleção no menu. |
+| **`ENTER`** | Abrir | Entra no menu ou abre a opção selecionada. |
+| **Tecla `` ` ``** | Voltar | Usa a tecla que tem ESC na camada Fn, sem pressionar Fn. |
+| **`;` / `,` / `.` / `/`** | Navegar | Usam as teclas que têm ↑ / ← / ↓ / → na camada Fn, sem pressionar Fn. |
+| **`S`** / **`TAB`** | Status | Abre o painel de métricas do sistema. |
+| **Setas `←` / `→`** | Configurações | Ajusta o brilho da tela. |
 
 ---
 
@@ -36,18 +36,49 @@ O controle de navegação e disparo de aplicativos é feito exclusivamente via t
 *   **Placa Target:** `m5stack-stamps3` (ESP32-S3)
 *   **Ecossistema Core:** `M5Cardputer` (com gerenciamento nativo de energia e periféricos).
 
+### Apps nativos
+
+Pomodoro Brutal, Oráculo do Rock e Afinador FFT são telas nativas do firmware Arduino e estão disponíveis no menu do Cardputer. O Pomodoro oferece ciclos de foco de 25 minutos e pausa de 5 minutos; o Oráculo sorteia respostas sem repetição imediata; o Afinador estima a nota e o desvio em cents usando o microfone integrado. Ao abrir o Afinador, a rotina de detecção de barulho pausa para liberar o microfone.
+
+O menu oferece configuração de **Wi-Fi e rede**. A tela Wi-Fi busca redes próximas; ao selecionar uma rede protegida, o Buddy pede a senha, mostra os caracteres durante a digitação e aguarda a conexão por até 20 segundos. Após conectar, SSID e senha são salvos na memória NVS para reconexão depois de reiniciar ou perder o sinal. A senha não fica disponível como campo de configuração. Essa tela também configura a cidade, que por padrão é São Paulo, SP. A temperatura vem da Open-Meteo quando há Wi-Fi e atualiza a cada 15 minutos.
+
+### Google Agenda
+
+O Cardputer não recebe a senha Google. Um Web App protegido por chave, hospedado no Google Apps Script, lê os eventos do dia da agenda padrão. URL e chave ficam em `include/CalendarConfig.h`; ativação e intervalo podem ser alterados no menu **Google Agenda**. A tela **Eventos de hoje** lista os compromissos. Na tela principal, um sino aparece abaixo do Wi-Fi quando há eventos. Durante um evento com horário marcado, o título alterna com as frases do Buddy.
+
+1. Crie um projeto em [script.google.com](https://script.google.com/) e cole `google_calendar/Code.gs` no editor.
+2. Em **Project Settings > Script properties**, adicione `CALENDAR_DEVICE_KEY` com uma chave aleatória longa, somente letras e números. Guarde-a.
+3. Execute `authorizeCalendar` no editor e aceite a permissão de leitura do Google Agenda.
+4. Em **Deploy > New deployment > Web app**, selecione **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
+5. No arquivo `include/CalendarConfig.h`, cole a URL `/exec` em `GOOGLE_CALENDAR_ENDPOINT` e a chave em `GOOGLE_CALENDAR_KEY`. Atualize a implantação do Web App para publicar o novo código. No Cardputer, use **Menu > Google Agenda** para ativar ou desativar os avisos e escolher o intervalo de 1 a 60 minutos. Por padrão, a integração começa ativada.
+
+A URL é pública, mas o endpoint só retorna eventos quando a chave confere. Trate essa chave como senha e regenere-a na propriedade do script se ela for exposta. O aviso cobre eventos com horário definido; eventos de dia inteiro não geram alerta.
+
 ### Diretorio do Projeto (`src/`)
 
 ```
 src/
-├── main.cpp                  # Loop principal, gerenciamento de estado e leitura do teclado
-├── StateMachine.h / .cpp    # Controlador de estados da interface (TELA_PRINCIPAL, TELA_STATUS, etc.)
-├── GhostTyper.h / .cpp      # Módulo BLE HID Keyboard para automação/injeção de keystrokes
-├── AudioRiffs.h / .cpp      # Gerenciador de Riffs e síntese de áudio para o buzzer
+└── main.cpp                         # Loop, telas e leitura do teclado
+include/
+├── StateMachine.h                   # Estados e navegação da interface
+├── KeyboardControls.h               # Compatibilidade entre mapas de teclas M5
+├── routines/
+│   ├── Routine.h                    # Contrato e eventos das rotinas
+│   ├── RoutineManager.h             # Registro e atualização sem alocação dinâmica
+│   ├── SoundLevelClassifier.h       # Limiares, histerese e debounce do som
+│   └── AmbientNoiseRoutine.h        # Leitura local do microfone
 └── personality/
-    ├── Bitmaps.h             # Matrizes XBitmap 64x64 do avatar MadBit32
-    └── PersonalityConfig.h   # Frases sarcásticas, personas e constantes globais
+    ├── Bitmaps.h                    # Sprites XBitmap do buddy
+    ├── FaceSelector.h               # Sorteio de variações por reação
+    ├── PhraseSelector.h              # Falas irônicas por reação, sem repetir em sequência
+    └── BatteryAge.h                 # Estágios de idade ligados à bateria
 ```
+
+As reações trocam a expressão sem substituir a fala a cada evento. Cada frase fica visível por 5 segundos; a próxima aparece após um intervalo aleatório de 45 segundos a 2 minutos, sem repetir a última frase do mesmo grupo. O banco inclui falas para ironia, música, barulho, silêncio, curiosidade e estágio de esqueletinho, com referências originais a Ozzy, Dio e Black Sabbath.
+
+A rotina de som usa o microfone integrado, sem rede e sem salvar gravações. Ela compara o nível RMS de blocos curtos com limiares de silêncio e barulho; duas leituras consecutivas confirmam uma mudança para evitar oscilações. Os limiares iniciais são referências e podem precisar de ajuste conforme o ambiente e a unidade.
+
+O envelhecimento usa o percentual de bateria e consulta a leitura a cada 15 segundos. Os limites ficam centralizados em `include/personality/BatteryAge.h` para ajuste posterior.
 
 ---
 
@@ -83,6 +114,7 @@ Para evitar os conhecidos problemas de **bootloop**, **ecrã piscando** ou **dea
 
 ## 🔮 6. Roadmap / Próximos Passos
 
-- [ ] Implementar menu interativo de seleção de redes Wi-Fi / Scanner BLE.
-- [ ] Criar novos estados para o avatar no `Bitmaps.h` (ex: piscando, furioso, pensando).
-- [ ] Adicionar suporte a armazenamento de payloads no cartão MicroSD.
+- [ ] Adicionar busca de redes Wi-Fi e Scanner BLE.
+- [x] Detectar silêncio/barulho pelo microfone e acionar reações locais.
+- [ ] Implementar os dois modos de operação do buddy.
+- [x] Implementar Pomodoro Brutal, Oráculo do Rock e Afinador FFT como apps nativos do firmware Cardputer.
