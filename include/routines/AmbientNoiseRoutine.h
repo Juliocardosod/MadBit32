@@ -9,8 +9,9 @@
 class AmbientNoiseRoutine : public Routine {
 public:
     AmbientNoiseRoutine()
-                : micEnabled_(false), samplePending_(false), consecutiveFailures_(0),
-                    failedSamples_(0), restartCount_(0), lastSampleAt_(0), lastRms_(0),
+                : micEnabled_(false), samplePending_(false), captureAllowed_(true),
+                    consecutiveFailures_(0), failedSamples_(0), restartCount_(0),
+                    lastSampleAt_(0), lastRms_(0),
           classifier_(700, 350, 2) {}
 
     void begin() override {
@@ -31,8 +32,21 @@ public:
         return wasEnabled;
     }
 
+    void setCaptureAllowed(bool allowed) {
+        if (captureAllowed_ == allowed) return;
+        captureAllowed_ = allowed;
+        if (!allowed) {
+            if (micEnabled_) M5Cardputer.Mic.end();
+            micEnabled_ = false;
+            samplePending_ = false;
+            lastSampleAt_ = millis();
+        } else {
+            lastSampleAt_ = millis() - MIC_RETRY_INTERVAL_MS;
+        }
+    }
+
     void resumeAfterPlayback(bool wasEnabled) {
-        if (!wasEnabled || !M5Cardputer.Mic.isEnabled()) return;
+        if (!wasEnabled || !captureAllowed_ || !M5Cardputer.Mic.isEnabled()) return;
         micEnabled_ = startMicrophone();
         samplePending_ = false;
         if (micEnabled_) {
@@ -45,6 +59,7 @@ public:
     }
 
     RoutineEvent update(uint32_t now) override {
+        if (!captureAllowed_) return ROUTINE_EVENT_NONE;
         if (micEnabled_ && !M5Cardputer.Mic.isRunning()) {
             micEnabled_ = false;
             samplePending_ = false;
@@ -109,7 +124,10 @@ private:
     bool startMicrophone() {
         M5Cardputer.Speaker.end();
         auto micConfig = M5Cardputer.Mic.config();
-        micConfig.stereo = true;
+        micConfig.sample_rate = SAMPLE_RATE;
+        micConfig.over_sampling = 1;
+        micConfig.stereo = false;
+        micConfig.left_channel = true;
         M5Cardputer.Mic.config(micConfig);
         const bool started = M5Cardputer.Mic.isEnabled() &&
                              M5Cardputer.Mic.begin() &&
@@ -146,8 +164,8 @@ private:
         }
         return ROUTINE_EVENT_NONE;
     }
-    static const size_t SAMPLE_COUNT = 256;
-    static const uint32_t SAMPLE_RATE = 16000;
+    static const size_t SAMPLE_COUNT = 1024;
+    static const uint32_t SAMPLE_RATE = 48000;
     static const uint32_t SAMPLE_INTERVAL_MS = 300;
     static const uint32_t MIC_RETRY_INTERVAL_MS = 1000;
     static const uint32_t SAMPLE_TIMEOUT_MS = 1000;
@@ -155,6 +173,7 @@ private:
     int16_t samples_[SAMPLE_COUNT];
     bool micEnabled_;
     bool samplePending_;
+    bool captureAllowed_;
     uint8_t consecutiveFailures_;
     uint16_t failedSamples_;
     uint16_t restartCount_;

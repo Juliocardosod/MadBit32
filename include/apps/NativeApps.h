@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <NimBLEDevice.h>
 #include <math.h>
+#include <atomic>
 
 namespace NativeApps {
 
@@ -39,8 +40,10 @@ static bool taskEditing = false;
 static String taskDraft;
 static bool bleInitialized = false;
 static bool bleScanComplete = false;
+static bool bleScanRunning = false;
+static bool bleScanFailed = false;
+static std::atomic<bool> bleCompletionNotified(false);
 static uint8_t bleSelected = 0;
-static NimBLEScanResults bleResults;
 
 static const char* const oracleAnswers[] = {
     "Sim. Mas confira o amplificador.",
@@ -187,6 +190,11 @@ inline void tunerBegin() {
         tunerReady ? "Toque uma corda perto do microfone" : "Microfone indisponivel",
         120, 43);
     footer("`: sair");
+}
+
+inline void tunerEnd() {
+    if (tunerReady) M5Cardputer.Mic.end();
+    tunerReady = false;
 }
 
 inline void drawTuner() {
@@ -460,10 +468,10 @@ inline void drawTasks(const Keys& keys) {
 inline bool tasksEditing() { return taskEditing; }
 
 template <typename Keys>
-inline void handleTaskKeys(const Keys& keys, bool up, bool down,
+inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
                            bool escape, Preferences& prefs) {
     if (taskEditing) {
-        if (escape) { taskEditing = false; taskDraft = ""; return; }
+        if (escape) { taskEditing = false; taskDraft = ""; return false; }
         if (keys.del && taskDraft.length()) {
             taskDraft.remove(taskDraft.length() - 1);
         }
@@ -476,18 +484,20 @@ inline void handleTaskKeys(const Keys& keys, bool up, bool down,
             }
             taskEditing = false;
             taskDraft = "";
-            return;
+            return false;
         }
         for (char c : keys.word) {
             if (c >= 32 && c <= 126 && taskDraft.length() < 26) taskDraft += c;
         }
-        return;
+        return false;
     }
     if (up && taskCount) taskSelected = taskSelected ? taskSelected - 1 : taskCount - 1;
     else if (down && taskCount) taskSelected = (taskSelected + 1) % taskCount;
     else if (keys.enter && taskCount) {
+        const bool completed = !taskDone[taskSelected];
         taskDone[taskSelected] = !taskDone[taskSelected];
         saveTasks(prefs);
+        return completed;
     } else {
         bool add = false, remove = false;
         for (char c : keys.word) {
@@ -504,39 +514,75 @@ inline void handleTaskKeys(const Keys& keys, bool up, bool down,
             saveTasks(prefs);
         }
     }
+    return false;
+}
+
+inline void bleScanCompleteCallback(NimBLEScanResults) {
+    bleCompletionNotified.store(true, std::memory_order_release);
 }
 
 inline bool scanBle() {
+    if (bleScanRunning) return false;
     if (!bleInitialized) {
-        NimBLEDevice::init("");
+        if (!NimBLEDevice::getInitialized()) NimBLEDevice::init("");
         bleInitialized = true;
     }
     NimBLEScan* scan = NimBLEDevice::getScan();
     if (!scan) return false;
-    scan->setActiveScan(true);
     scan->setActiveScan(false);
     scan->setInterval(100);
     scan->setWindow(40);
-    scan->setMaxResults(12);
-    bleResults = scan->start(3, false);
+    scan->setMaxResults(8);
+    bleScanComplete = false;
+    bleScanFailed = false;
+    bleCompletionNotified.store(false, std::memory_order_release);
+    bleScanRunning = scan->start(3, bleScanCompleteCallback, false);
+    bleScanFailed = !bleScanRunning;
+    bleScanComplete = !bleScanRunning;
+    bleSelected = 0;
+    return bleScanRunning;
+}
+
+inline bool updateBleScan() {
+    if (!bleScanRunning ||
+        !bleCompletionNotified.load(std::memory_order_acquire)) {
+        return false;
+    }
+    bleScanRunning = false;
     bleScanComplete = true;
     bleSelected = 0;
     return true;
+}
+
+inline void stopBleScan() {
+    if (!bleScanRunning) return;
+    NimBLEScan* scan = NimBLEDevice::getScan();
+    if (scan) scan->stop();
+    bleScanRunning = false;
+    bleScanComplete = false;
+    bleCompletionNotified.store(false, std::memory_order_release);
 }
 
 inline void drawBleScanner() {
     frame("SCANNER BLE");
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (!bleScanComplete) {
-        M5Cardputer.Display.drawCenterString("Pressione R para buscar", 120, 48);
-    } else if (bleResults.getCount() == 0) {
-        M5Cardputer.Display.drawCenterString("Nenhum dispositivo", 120, 48);
+        M5Cardputer.Display.drawCenterString(
+            bleScanRunning ? "Buscando dispositivos..." : "Pressione R para buscar",
+            120, 48);
+    } else if (bleScanFailed) {
+        M5Cardputer.Display.drawCenterString("Falha ao iniciar busca BLE", 120, 48);
     } else {
-        const int count = bleResults.getCount();
-        if (bleSelected >= count) bleSelected = count - 1;
-        uint8_t first = bleSelected > 4 ? bleSelected - 4 : 0;
-        for (uint8_t row = 0; row < 5 && first + row < count; ++row) {
-            NimBLEAdvertisedDevice dev = bleResults.getDevice(first + row);
+        NimBLEScan* scan = NimBLEDevice::getScan();
+        NimBLEScanResults results = scan ? scan->getResults() : NimBLEScanResults();
+        const int count = results.getCount();
+        if (!count) {
+        M5Cardputer.Display.drawCenterString("Nenhum dispositivo", 120, 48);
+        } else {
+            if (bleSelected >= count) bleSelected = count - 1;
+            uint8_t first = bleSelected > 4 ? bleSelected - 4 : 0;
+            for (uint8_t row = 0; row < 5 && first + row < count; ++row) {
+            NimBLEAdvertisedDevice dev = results.getDevice(first + row);
             String name = dev.getName().c_str();
             if (!name.length()) name = dev.getAddress().toString().c_str();
             if (name.length() > 23) name = name.substring(0, 20) + "...";
@@ -545,9 +591,24 @@ inline void drawBleScanner() {
                      first + row == bleSelected ? "> " : "  ", name.c_str(), dev.getRSSI());
             M5Cardputer.Display.setTextColor(first + row == bleSelected ? CYAN : WHITE, BLACK);
             M5Cardputer.Display.drawString(line, 12, 29 + row * 15);
+            }
         }
     }
     footer("R: buscar  ;/.: mover  `: voltar");
+}
+
+inline void drawBleKeyboard(bool active, bool connected, bool startFailed) {
+    frame("TECLADO BLE");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        connected ? "Conectado ao host" : active ? "Aguardando pareamento" :
+        startFailed ? "Falha ao iniciar BLE" : "Desconectado",
+        120, 43);
+    M5Cardputer.Display.setTextColor(CYAN, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        active ? "Teclas fisicas enviadas ao vivo" : "Pareie como MadBit32 Teclado",
+        120, 68);
+    footer("FN+R: iniciar/parar  `: sair");
 }
 
 }  // namespace NativeApps
