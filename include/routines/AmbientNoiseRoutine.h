@@ -9,12 +9,15 @@
 class AmbientNoiseRoutine : public Routine {
 public:
     AmbientNoiseRoutine()
-        : micEnabled_(false), samplePending_(false), lastSampleAt_(0), lastRms_(0),
+                : micEnabled_(false), samplePending_(false), consecutiveFailures_(0),
+                    failedSamples_(0), restartCount_(0), lastSampleAt_(0), lastRms_(0),
           classifier_(700, 350, 2) {}
 
     void begin() override {
-        micEnabled_ = M5Cardputer.Mic.isEnabled() && M5Cardputer.Mic.begin();
+        micEnabled_ = startMicrophone();
+        if (!micEnabled_) recordFailure();
         samplePending_ = false;
+        consecutiveFailures_ = 0;
         lastSampleAt_ = millis();
     }
 
@@ -30,8 +33,14 @@ public:
 
     void resumeAfterPlayback(bool wasEnabled) {
         if (!wasEnabled || !M5Cardputer.Mic.isEnabled()) return;
-        micEnabled_ = M5Cardputer.Mic.begin();
+        micEnabled_ = startMicrophone();
         samplePending_ = false;
+        if (micEnabled_) {
+            consecutiveFailures_ = 0;
+            if (restartCount_ < UINT16_MAX) ++restartCount_;
+        } else {
+            recordFailure();
+        }
         lastSampleAt_ = millis();
     }
 
@@ -46,8 +55,13 @@ public:
                 return ROUTINE_EVENT_NONE;
             }
             lastSampleAt_ = now;
-            micEnabled_ = M5Cardputer.Mic.isEnabled() &&
-                          M5Cardputer.Mic.begin();
+            micEnabled_ = startMicrophone();
+            if (micEnabled_) {
+                if (restartCount_ < UINT16_MAX) ++restartCount_;
+                consecutiveFailures_ = 0;
+            } else {
+                recordFailure();
+            }
             return ROUTINE_EVENT_NONE;
         }
         if (samplePending_) {
@@ -56,11 +70,13 @@ public:
                     M5Cardputer.Mic.end();
                     micEnabled_ = false;
                     samplePending_ = false;
+                    recordFailure();
                     lastSampleAt_ = now;
                 }
                 return ROUTINE_EVENT_NONE;
             }
             samplePending_ = false;
+            consecutiveFailures_ = 0;
             return processSamples();
         }
         if (now - lastSampleAt_ < SAMPLE_INTERVAL_MS) {
@@ -69,13 +85,45 @@ public:
         lastSampleAt_ = now;
         samplePending_ = M5Cardputer.Mic.record(
             samples_, SAMPLE_COUNT, SAMPLE_RATE);
+        if (!samplePending_) {
+            recordFailure();
+            if (consecutiveFailures_ >= MAX_CONSECUTIVE_FAILURES) {
+                M5Cardputer.Mic.end();
+                micEnabled_ = false;
+                lastSampleAt_ = now;
+            }
+        } else {
+            consecutiveFailures_ = 0;
+        }
         return ROUTINE_EVENT_NONE;
     }
 
     uint16_t rms() const { return lastRms_; }
     bool ready() const { return micEnabled_ && M5Cardputer.Mic.isRunning(); }
+    uint16_t failedSamples() const { return failedSamples_; }
+    uint16_t restartCount() const { return restartCount_; }
 
 private:
+    static const uint8_t MAX_CONSECUTIVE_FAILURES = 3;
+
+    bool startMicrophone() {
+        M5Cardputer.Speaker.end();
+        auto micConfig = M5Cardputer.Mic.config();
+        micConfig.stereo = true;
+        M5Cardputer.Mic.config(micConfig);
+        const bool started = M5Cardputer.Mic.isEnabled() &&
+                             M5Cardputer.Mic.begin() &&
+                             M5Cardputer.Mic.isRunning();
+        return started;
+    }
+
+    void recordFailure() {
+        if (failedSamples_ < UINT16_MAX) ++failedSamples_;
+        if (consecutiveFailures_ < MAX_CONSECUTIVE_FAILURES) {
+            ++consecutiveFailures_;
+        }
+    }
+
     RoutineEvent processSamples() {
 
         int64_t sum = 0;
@@ -107,6 +155,9 @@ private:
     int16_t samples_[SAMPLE_COUNT];
     bool micEnabled_;
     bool samplePending_;
+    uint8_t consecutiveFailures_;
+    uint16_t failedSamples_;
+    uint16_t restartCount_;
     uint32_t lastSampleAt_;
     uint16_t lastRms_;
     SoundLevelClassifier classifier_;

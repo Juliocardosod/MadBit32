@@ -13,6 +13,8 @@
 #include "StateMachine.h"
 #include "apps/NativeApps.h"
 #include "WifiSettings.h"
+#include "SystemSettings.h"
+#include "WeatherSettings.h"
 #include "CalendarConfig.h"
 #include "CalendarSettings.h"
 #include "WeatherDisplay.h"
@@ -26,6 +28,8 @@ FaceSelector seletorFaces;
 PhraseSelector seletorFrases;
 RoutineManager gerenciadorRotinas;
 WifiSettings wifiSettings;
+SystemSettings systemSettings;
+WeatherSettings weatherSettings;
 CalendarSettings calendarSettings;
 WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
@@ -49,7 +53,8 @@ uint32_t ultimoArpejoDeRuido = 0;
 BatteryAgeStage idadeBateriaAtual = BATTERY_AGE_UNKNOWN;
 FaceReaction reacaoAtual = FACE_IRONIA;
 uint8_t variacaoAtual = 0;
-uint8_t brilhoTela = 128;
+uint8_t categoriaConfiguracoesSelecionada = 0;
+uint8_t categoriaAppsSelecionada = 0;
 const char* mensagemAtual = "Motor ligado. Juizo opcional.";
 bool bateriaInicializada = false;
 bool bateriaCarregando = false;
@@ -107,7 +112,7 @@ bool solicitarArpejo(BuddyArpeggio som, uint32_t agora) {
     audioInterrompidoPorReset = true;
     microfoneAtivoAntesDoArpejo = rotinaBarulhoAmbiente.pauseForPlayback();
     const bool tocou = arpejador.play(
-        som, wifiSettings.notificationVolume());
+        som, systemSettings.notificationVolume());
     audioInterrompidoPorReset = false;
     delay(40);
     rotinaBarulhoAmbiente.resumeAfterPlayback(microfoneAtivoAntesDoArpejo);
@@ -121,8 +126,8 @@ void cancelarArpejoParaAfinador() {
 
 const char* const opcoesMenu[] = {
     "Status e diagnostico",
-    "Wi-Fi e rede",
-    "Google Agenda",
+    "Configuracoes",
+    "Aplicativos",
     "Eventos de hoje",
     "Pomodoro Brutal",
     "Oraculo do Rock",
@@ -742,7 +747,53 @@ void renderizarStatus() {
 }
 
 void renderizarConfiguracoes() {
-    wifiSettings.draw(brilhoTela);
+    M5Cardputer.Display.fillScreen(BLACK);
+    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawString("CONFIGURACOES", 12, 9);
+    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
+    const char* const categories[] = {"Rede", "Sistema", "Aplicativos"};
+    for (uint8_t row = 0; row < 3; ++row) {
+        const int y = 44 + row * 22;
+        const bool selected = row == categoriaConfiguracoesSelecionada;
+        if (selected) {
+            M5Cardputer.Display.drawRoundRect(10, y - 3, 220, 19, 3, YELLOW);
+        }
+        M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
+        M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
+        M5Cardputer.Display.drawString(categories[row], 32, y);
+    }
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.drawString(";/.: mover  ENTER abrir  `: voltar", 12, 117);
+}
+
+void renderizarConfiguracoesApps() {
+    M5Cardputer.Display.fillScreen(BLACK);
+    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawString("APLICATIVOS", 12, 9);
+    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
+    const char* const apps[] = {"Clima", "Google Agenda"};
+    for (uint8_t row = 0; row < 2; ++row) {
+        const int y = 48 + row * 26;
+        const bool selected = row == categoriaAppsSelecionada;
+        if (selected) {
+            M5Cardputer.Display.drawRoundRect(10, y - 3, 220, 20, 3, YELLOW);
+        }
+        M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
+        M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
+        M5Cardputer.Display.drawString(apps[row], 32, y);
+    }
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.drawString(";/.: mover  ENTER abrir  `: voltar", 12, 117);
+}
+
+bool telaDeConfiguracoes(EstadoTela tela) {
+    return tela == TELA_CONFIGURACOES || tela == TELA_CONFIG_REDE ||
+           tela == TELA_CONFIG_SISTEMA || tela == TELA_CONFIG_APPS ||
+           tela == TELA_CONFIG_CLIMA || tela == TELA_AGENDA;
 }
 
 void renderizarAgenda() {
@@ -815,6 +866,18 @@ void renderizarTela() {
         case TELA_CONFIGURACOES:
             renderizarConfiguracoes();
             break;
+        case TELA_CONFIG_REDE:
+            wifiSettings.draw();
+            break;
+        case TELA_CONFIG_SISTEMA:
+            systemSettings.draw();
+            break;
+        case TELA_CONFIG_APPS:
+            renderizarConfiguracoesApps();
+            break;
+        case TELA_CONFIG_CLIMA:
+            weatherSettings.draw();
+            break;
         case TELA_AGENDA:
             renderizarAgenda();
             break;
@@ -832,7 +895,9 @@ void renderizarTela() {
             break;
         case TELA_RUIDO:
             NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
-                                         rotinaBarulhoAmbiente.ready());
+                rotinaBarulhoAmbiente.ready(),
+                rotinaBarulhoAmbiente.failedSamples(),
+                rotinaBarulhoAmbiente.restartCount());
             break;
         case TELA_REDE: {
             const bool connected = WiFi.status() == WL_CONNECTED;
@@ -1055,6 +1120,8 @@ void setup() {
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
+    systemSettings.begin();
+    weatherSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
@@ -1081,7 +1148,7 @@ void setup() {
     ultimaLeituraBateria = millis();
 
     M5Cardputer.Display.setRotation(1);
-    M5Cardputer.Display.setBrightness(brilhoTela);
+    M5Cardputer.Display.setBrightness(systemSettings.brightness());
     M5Cardputer.Display.fillScreen(BLACK);
 
     M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
@@ -1126,7 +1193,7 @@ void loop() {
     const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
     atualizarRotinaHorario(wifiConectado, millis());
     const bool climaAtualizado = weatherDisplay.update(
-        wifiSettings.city(), wifiConectado, millis());
+        weatherSettings.city(), wifiConectado, millis());
     static int assinaturaClimaAnterior = -1;
     bool climaMudouDeVerdade = false;
     if (climaAtualizado && weatherDisplay.hasTemperature()) {
@@ -1223,8 +1290,11 @@ void loop() {
         } else if (tela == TELA_ORACULO && teclas.enter) {
             registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
             NativeApps::nextOracle();
-        } else if (tela == TELA_CONFIGURACOES && wifiSettings.editing()) {
-            wifiSettings.handle(teclas, brilhoTela, keyUp, keyDown, keyLeft, keyRight);
+        } else if (tela == TELA_CONFIG_REDE && wifiSettings.editing()) {
+            wifiSettings.handle(teclas, keyUp, keyDown);
+            redesenhar = true;
+        } else if (tela == TELA_CONFIG_CLIMA && weatherSettings.editing()) {
+            weatherSettings.handle(teclas);
             redesenhar = true;
         } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
@@ -1281,8 +1351,7 @@ void loop() {
                 else NativeApps::bleSelected = (NativeApps::bleSelected + 1) % count;
                 redesenhar = true;
             }
-        } else if (tela != TELA_STATUS && tela != TELA_CONFIGURACOES &&
-            tela != TELA_AGENDA &&
+        } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
             (teclas.tab || (tela != TELA_MENU &&
                             KeyboardControls::character(teclas, 's')))) {
             stateMachine.abrirStatus();
@@ -1326,8 +1395,36 @@ void loop() {
         } else if (tela == TELA_STATUS) {
             // ESC é tratado no início do bloco para voltar ao contexto anterior.
         } else if (tela == TELA_CONFIGURACOES) {
-            redesenhar = wifiSettings.handle(
-                teclas, brilhoTela, keyUp, keyDown, keyLeft, keyRight);
+            if (keyUp || keyDown) {
+                categoriaConfiguracoesSelecionada = keyUp
+                    ? (categoriaConfiguracoesSelecionada + 2) % 3
+                    : (categoriaConfiguracoesSelecionada + 1) % 3;
+                redesenhar = true;
+            } else if (teclas.enter) {
+                const EstadoTela destino = categoriaConfiguracoesSelecionada == 0
+                    ? TELA_CONFIG_REDE : categoriaConfiguracoesSelecionada == 1
+                        ? TELA_CONFIG_SISTEMA : TELA_CONFIG_APPS;
+                stateMachine.abrirSubtela(destino);
+                redesenhar = true;
+            }
+        } else if (tela == TELA_CONFIG_REDE) {
+            redesenhar = wifiSettings.handle(teclas, keyUp, keyDown);
+        } else if (tela == TELA_CONFIG_SISTEMA) {
+            redesenhar = systemSettings.handle(
+                teclas, keyUp, keyDown, keyLeft, keyRight);
+        } else if (tela == TELA_CONFIG_APPS) {
+            if (keyUp || keyDown) {
+                categoriaAppsSelecionada = keyUp
+                    ? (categoriaAppsSelecionada + 1) % 2
+                    : (categoriaAppsSelecionada + 1) % 2;
+                redesenhar = true;
+            } else if (teclas.enter) {
+                stateMachine.abrirSubtela(categoriaAppsSelecionada == 0
+                    ? TELA_CONFIG_CLIMA : TELA_AGENDA);
+                redesenhar = true;
+            }
+        } else if (tela == TELA_CONFIG_CLIMA) {
+            redesenhar = weatherSettings.handle(teclas);
         } else if (tela == TELA_AGENDA) {
             redesenhar = calendarSettings.handle(
                 teclas, keyUp, keyDown, keyLeft, keyRight);
@@ -1340,8 +1437,8 @@ void loop() {
 
     const uint32_t agora = millis();
     if (wifiSettings.update() &&
-        stateMachine.getEstado() == TELA_CONFIGURACOES) {
-        renderizarConfiguracoes();
+        stateMachine.getEstado() == TELA_CONFIG_REDE) {
+        wifiSettings.draw();
     }
     static uint32_t ultimaAtualizacaoPomodoro = 0;
     static uint32_t ultimaAtualizacaoWifiTela = 0;
@@ -1358,7 +1455,9 @@ void loop() {
                agora - ultimaAtualizacaoRuidoTela >= 300UL) {
         ultimaAtualizacaoRuidoTela = agora;
         NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
-                                     rotinaBarulhoAmbiente.ready());
+            rotinaBarulhoAmbiente.ready(),
+            rotinaBarulhoAmbiente.failedSamples(),
+            rotinaBarulhoAmbiente.restartCount());
     } else if (stateMachine.getEstado() == TELA_AGENDA &&
                agora - ultimaAtualizacaoAgendaTela >= 1000UL) {
         ultimaAtualizacaoAgendaTela = agora;
@@ -1367,10 +1466,10 @@ void loop() {
                agora - ultimaAtualizacaoEventosTela >= 1000UL) {
         ultimaAtualizacaoEventosTela = agora;
         renderizarEventosHoje();
-    } else if (stateMachine.getEstado() == TELA_CONFIGURACOES &&
+    } else if (stateMachine.getEstado() == TELA_CONFIG_REDE &&
                !wifiSettings.editing() && agora - ultimaAtualizacaoWifiTela >= 1000UL) {
         ultimaAtualizacaoWifiTela = agora;
-        renderizarConfiguracoes();
+        wifiSettings.draw();
     }
 
     delay(5);

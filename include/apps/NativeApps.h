@@ -171,6 +171,7 @@ inline void nextOracle() {
 }
 
 inline void tunerBegin() {
+    M5Cardputer.Speaker.end();
     tunerReady = M5Cardputer.Mic.isEnabled() && M5Cardputer.Mic.begin();
     tunerFrequency = 0.0f;
     tunerLastCents = 0;
@@ -339,11 +340,18 @@ inline void tunerUpdate(uint32_t now) {
     }
 }
 
-inline void drawNoiseMonitor(uint16_t rms, bool micReady) {
+inline void drawNoiseMonitor(uint16_t rms, bool micReady,
+                             uint16_t failedSamples, uint16_t restartCount) {
     frame("MONITOR DE RUIDO");
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (!micReady) {
         M5Cardputer.Display.drawCenterString("Microfone indisponivel", 120, 52);
+        char status[32];
+        snprintf(status, sizeof(status), "Falhas %u  Reinicios %u",
+                 static_cast<unsigned int>(failedSamples),
+                 static_cast<unsigned int>(restartCount));
+        M5Cardputer.Display.setTextColor(CYAN, BLACK);
+        M5Cardputer.Display.drawCenterString(status, 120, 75);
         footer("`: voltar");
         return;
     }
@@ -358,6 +366,10 @@ inline void drawNoiseMonitor(uint16_t rms, bool micReady) {
     snprintf(line, sizeof(line), "RMS %u  (nao e dB)", rms);
     M5Cardputer.Display.setTextColor(CYAN, BLACK);
     M5Cardputer.Display.drawCenterString(line, 120, 91);
+    snprintf(line, sizeof(line), "Falhas %u  Reinicios %u",
+             static_cast<unsigned int>(failedSamples),
+             static_cast<unsigned int>(restartCount));
+    M5Cardputer.Display.drawCenterString(line, 120, 105);
     footer("Amostra ao vivo  `: voltar");
 }
 
