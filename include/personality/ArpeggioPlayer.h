@@ -1,0 +1,87 @@
+#ifndef MADBIT_ARPEGGIO_PLAYER_H
+#define MADBIT_ARPEGGIO_PLAYER_H
+
+#include <AudioFileSourcePROGMEM.h>
+#include <AudioGeneratorRTTTL.h>
+#include <AudioOutputI2S.h>
+#include <M5Cardputer.h>
+#include <cstring>
+
+enum BuddyArpeggio {
+    ARPEGGIO_BOOT,
+    ARPEGGIO_CHARGING,
+    ARPEGGIO_CHARGE_COMPLETE,
+    ARPEGGIO_NOISE,
+    ARPEGGIO_LOW_BATTERY,
+    ARPEGGIO_ROCK_RIFF
+};
+
+// Saída direta no I2S do NS4168, seguindo o caminho de RTTTL usado pelo
+// Bruce. O Cardputer V1 liga BCLK=G41, LRCLK=G43 e DOUT=G42.
+class ArpeggioPlayer {
+public:
+    bool play(BuddyArpeggio arpeggio, uint8_t volumePercent) {
+        const char* melody = sequence(arpeggio);
+        if (!melody) return false;
+
+        AudioOutputI2S output;
+        output.SetPinout(SPEAKER_BCLK, SPEAKER_LRCLK, SPEAKER_DOUT, -1);
+        if (volumePercent > 100) volumePercent = 100;
+        output.SetGain(static_cast<float>(volumePercent) / 100.0f);
+
+        AudioFileSourcePROGMEM source(melody, strlen(melody));
+        AudioGeneratorRTTTL generator;
+        if (!generator.begin(&source, &output)) {
+            source.close();
+            output.stop();
+            return false;
+        }
+
+        // RTTTL e I2S são executados em loop cooperativo, como no modo
+        // bloqueante do Bruce; o delay curto deixa o RTOS atender as tarefas.
+        while (generator.isRunning()) {
+            if (!generator.loop()) generator.stop();
+            delay(1);
+        }
+
+        generator.stop();
+        source.close();
+        output.stop();
+        delay(40);
+        return true;
+    }
+
+private:
+    static constexpr int SPEAKER_BCLK = 41;
+    static constexpr int SPEAKER_LRCLK = 43;
+    static constexpr int SPEAKER_DOUT = 42;
+
+    static const char* sequence(BuddyArpeggio arpeggio) {
+        // RTTTL toca as notas em sequência, formando arpejos distintos.
+        // Maiúsculas/minúsculas não alteram as notas; # representa sustenido.
+        static const char boot[] =
+            "MadBitBoot:d=8,o=4,b=118:e5,g5,b5";              // Em
+        static const char charging[] =
+            "MadBitCharge:d=8,o=4,b=128:a4,c#5,e5";           // A
+        static const char complete[] =
+            "MadBitFull:d=8,o=4,b=136:d5,f#5,a5";             // D
+        static const char noise[] =
+            "MadBitNoise:d=8,o=4,b=140:b4,d5,f5";             // B dim.
+        static const char lowBattery[] =
+            "MadBitLow:d=8,o=4,b=95:b4,f5,b4";                // B-F: tritono
+        static const char rockRiff[] =
+            "MadBitRiff:d=8,o=5,b=150:e5,g5,b5";
+
+        switch (arpeggio) {
+            case ARPEGGIO_BOOT: return boot;
+            case ARPEGGIO_CHARGING: return charging;
+            case ARPEGGIO_CHARGE_COMPLETE: return complete;
+            case ARPEGGIO_NOISE: return noise;
+            case ARPEGGIO_LOW_BATTERY: return lowBattery;
+            case ARPEGGIO_ROCK_RIFF: return rockRiff;
+            default: return nullptr;
+        }
+    }
+};
+
+#endif

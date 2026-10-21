@@ -9,7 +9,7 @@
 class WifiSettings {
 public:
     WifiSettings()
-        : selected_(0), editing_(false), networkPicker_(false),
+        : selected_(0), notificationVolume_(55), editing_(false), networkPicker_(false),
           passwordPrompt_(false), connecting_(false), scanning_(false), scanFailed_(false),
           selectedNetwork_(0), networkCount_(0), connectionStarted_(0),
           lastConnectionDraw_(0), noticeUntil_(0) {}
@@ -19,6 +19,11 @@ public:
         ssid_ = preferences_.getString("wifi_ssid", "");
         password_ = preferences_.getString("wifi_pass", "");
         city_ = preferences_.getString("weather_city", "São Paulo, SP");
+        notificationVolume_ = preferences_.getUChar("notify_vol", 55);
+        if (notificationVolume_ > 100) {
+            notificationVolume_ = 55;
+            preferences_.putUChar("notify_vol", notificationVolume_);
+        }
         if (!city_.length()) {
             city_ = "São Paulo, SP";
             preferences_.putString("weather_city", city_);
@@ -123,8 +128,11 @@ public:
         char line[32];
         snprintf(line, sizeof(line), "Brilho: %u/255", brightness);
         drawRow(4, line);
+        snprintf(line, sizeof(line), "Volume notificacoes: %u%%",
+             notificationVolume_);
+        drawRow(5, line);
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawString(";/.: move  ENTER seleciona", 12, 117);
+        M5Cardputer.Display.drawString(";/.: mover  ,/: volume  ENTER", 12, 117);
     }
 
     bool handle(const Keyboard_Class::KeysState& keys, uint8_t& brightness,
@@ -138,11 +146,11 @@ public:
         if (editing_) return editCity(keys);
 
         if (keyUp || has(keys, ';')) {
-            selected_ = selected_ ? selected_ - 1 : 4;
+            selected_ = selected_ ? selected_ - 1 : 5;
             return true;
         }
         if (keyDown || has(keys, '.')) {
-            selected_ = (selected_ + 1) % 5;
+            selected_ = (selected_ + 1) % 6;
             return true;
         }
         if (selected_ == 4 && (keyLeft || has(keys, ',')) && brightness > 32) {
@@ -153,6 +161,18 @@ public:
         if (selected_ == 4 && (keyRight || has(keys, '/')) && brightness < 255) {
             brightness = brightness < 223 ? brightness + 32 : 255;
             M5Cardputer.Display.setBrightness(brightness);
+            return true;
+        }
+        if (selected_ == 5 && (keyLeft || has(keys, ',')) &&
+            notificationVolume_ >= 5) {
+            notificationVolume_ -= 5;
+            preferences_.putUChar("notify_vol", notificationVolume_);
+            return true;
+        }
+        if (selected_ == 5 && (keyRight || has(keys, '/')) &&
+            notificationVolume_ <= 95) {
+            notificationVolume_ += 5;
+            preferences_.putUChar("notify_vol", notificationVolume_);
             return true;
         }
         if (!keys.enter) return false;
@@ -196,6 +216,7 @@ public:
     }
 
     const String& city() const { return city_; }
+    uint8_t notificationVolume() const { return notificationVolume_; }
     wl_status_t status() const { return WiFi.status(); }
 
 private:
@@ -208,6 +229,7 @@ private:
     String pendingPassword_;
     String connectionNotice_;
     uint8_t selected_;
+    uint8_t notificationVolume_;
     bool editing_;
     bool networkPicker_;
     bool passwordPrompt_;
@@ -240,9 +262,9 @@ private:
     void drawRow(uint8_t row, const String& label) const {
         String visible = label.length() > 32
             ? label.substring(0, 29) + "..." : label;
-        const int y = 28 + row * 16;
+        const int y = 28 + row * 14;
         if (selected_ == row) {
-            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 15, 3, YELLOW);
+            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 14, 3, YELLOW);
             M5Cardputer.Display.setTextColor(YELLOW, BLACK);
             M5Cardputer.Display.drawString(">", 15, y);
         } else {

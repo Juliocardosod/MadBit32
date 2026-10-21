@@ -4,9 +4,6 @@
 #define PERSONA_NAME          "MadBit32"
 #define PERSONA_TAGLINE       "Heavy Metal Companion"
 
-// Pinos do Cardputer / ESP32-S3 (Ajuste o pino do buzzer se usar outra placa)
-#define BUZZER_PIN            2
-
 const char* MENSAGENS_SOM_RUIM[] = {
     "Meu escapamento soa melhor que isso.",
     "Abaixa isso antes que meu circuito pife!",

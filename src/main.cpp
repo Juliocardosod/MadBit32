@@ -1,8 +1,11 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include <Preferences.h>
+#include <time.h>
 #include "KeyboardControls.h"
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
+#include "personality/ArpeggioPlayer.h"
 #include "personality/FaceSelector.h"
 #include "personality/PhraseSelector.h"
 #include "routines/AmbientNoiseRoutine.h"
@@ -18,13 +21,6 @@
 static_assert(sizeof(epd_bitmap_madbit_ironia_1) ==
                   MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT / 8,
               "Cada face deve ser um bitmap XBM de 96x64 pixels");
-static_assert(sizeof(epd_bitmap_madbit_skeleton_shape) ==
-                  MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT / 8,
-              "O preenchimento do esqueletinho deve ter 96x64 pixels");
-static_assert(sizeof(epd_bitmap_madbit_skeleton_ink) ==
-                  MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT / 8,
-              "O contorno do esqueletinho deve ter 96x64 pixels");
-
 StateMachine stateMachine;
 FaceSelector seletorFaces;
 PhraseSelector seletorFrases;
@@ -33,33 +29,95 @@ WifiSettings wifiSettings;
 CalendarSettings calendarSettings;
 WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
-String avisoAgendaAtual;
+String mensagemEventoAgenda;
 String tituloEventoAgendaAtual;
 bool eventoAgendaEmCurso = false;
 bool tituloAgendaVisivel = false;
 uint32_t proximaAlternanciaAgenda = 0;
 uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
+ArpeggioPlayer arpejador;
+bool microfoneAtivoAntesDoArpejo = false;
+bool audioBloqueadoAposReset = false;
+bool somInicialTocado = false;
+RTC_DATA_ATTR bool audioInterrompidoPorReset = false;
+bool cargaCompletaNotificada = false;
+bool bateriaBaixaNotificada = false;
+uint32_t audioCooldownAte = 0;
+uint32_t somInicialAgendadoPara = 0;
+uint32_t ultimoArpejoDeRuido = 0;
 BatteryAgeStage idadeBateriaAtual = BATTERY_AGE_UNKNOWN;
 FaceReaction reacaoAtual = FACE_IRONIA;
 uint8_t variacaoAtual = 0;
 uint8_t brilhoTela = 128;
 const char* mensagemAtual = "Motor ligado. Juizo opcional.";
 bool bateriaInicializada = false;
+bool bateriaCarregando = false;
 uint32_t ultimaLeituraBateria = 0;
 uint32_t ultimaReacaoIdle = 0;
+uint32_t ultimaInteracaoUsuario = 0;
+uint32_t ultimaFalaAmbiente = 0;
 bool reacaoCuriosaAtiva = false;
 PhraseGroup grupoFrasesAtual = PHRASES_IRONY;
 FaceReaction reacaoAmbienteAtual = FACE_IRONIA;
 uint32_t proximaFalaEm = 0;
 uint32_t sumirFalaEm = 0;
 bool falaVisivel = false;
+bool carinhoAtivo = false;
+bool carinhoForte = false;
+uint32_t carinhoPressionadoEm = 0;
+uint32_t carinhoAte = 0;
+PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
+Preferences memoriaBuddy;
+uint32_t pomodorosSalvos = 0;
+uint32_t afinacoesConfirmadasVistas = 0;
+uint16_t diasAgendaSalvos = 0;
+int32_t ultimoDiaAgendaSalvo = -1;
+int32_t ultimoDiaParte = -1;
+int8_t ultimoPeriodoDoDia = -1;
+uint32_t ultimaTentativaNtp = 0;
+String mensagemLembreteAgenda;
+String ultimoEventoLembrado;
+bool internetDisponibilidadeConhecida = false;
+bool internetEstaDisponivel = false;
+uint8_t falhasInternetConsecutivas = 0;
+uint32_t ultimoCheckClimaProcessado = 0;
+uint32_t ultimoCheckAgendaProcessado = 0;
+bool reacaoAppPendente = false;
+PhraseGroup grupoReacaoAppPendente = PHRASES_INTERACTION;
+bool carinhoEmCurso = false;
+uint8_t indiceComboRiff = 0;
+uint32_t ultimaTeclaComboRiff = 0;
 
-const uint32_t INTERVALO_REACAO_IDLE_MS = 12000UL;
 const uint32_t DURACAO_REACAO_CURIOSA_MS = 3000UL;
 const uint32_t DURACAO_FALA_MS = 5000UL;
 const int HOME_BUDDY_X = 48;
 const int HOME_BUDDY_Y = 4;
+
+void renderizarTela();
+
+bool solicitarArpejo(BuddyArpeggio som, uint32_t agora) {
+    (void)agora;
+    if (stateMachine.getEstado() == TELA_AFINADOR ||
+        audioBloqueadoAposReset) {
+        return false;
+    }
+    // RTC RAM sobrevive a reset por software sem gravar flash a cada aviso.
+    // Se a execução reiniciar no meio do I2S, o próximo boot omite o riff.
+    audioInterrompidoPorReset = true;
+    microfoneAtivoAntesDoArpejo = rotinaBarulhoAmbiente.pauseForPlayback();
+    const bool tocou = arpejador.play(
+        som, wifiSettings.notificationVolume());
+    audioInterrompidoPorReset = false;
+    delay(40);
+    rotinaBarulhoAmbiente.resumeAfterPlayback(microfoneAtivoAntesDoArpejo);
+    microfoneAtivoAntesDoArpejo = false;
+    return tocou;
+}
+
+void cancelarArpejoParaAfinador() {
+    // A reprodução é síncrona e termina antes que o teclado seja processado.
+}
 
 const char* const opcoesMenu[] = {
     "Status e diagnostico",
@@ -68,8 +126,15 @@ const char* const opcoesMenu[] = {
     "Eventos de hoje",
     "Pomodoro Brutal",
     "Oraculo do Rock",
-    "Afinador FFT"
+    "Afinador cromatico",
+    "Monitor de ruido",
+    "Diagnostico de rede",
+    "Lista de tarefas",
+    "Scanner BLE"
 };
+static_assert(sizeof(opcoesMenu) / sizeof(opcoesMenu[0]) ==
+                  StateMachine::NUM_OPCOES_MENU,
+              "A lista do menu deve corresponder aos destinos do StateMachine");
 
 void desenharMoldura(const char* titulo) {
     M5Cardputer.Display.fillScreen(BLACK);
@@ -115,7 +180,7 @@ void mostrarFala(PhraseGroup grupoFrases) {
 }
 
 bool alternarTituloEventoAgenda(uint32_t agora) {
-    const String titulo = googleCalendar.activeEventTitle();
+    const String titulo = googleCalendar.activeEventMessage();
     if (!titulo.length()) {
         if (!eventoAgendaEmCurso) return false;
         eventoAgendaEmCurso = false;
@@ -129,9 +194,16 @@ bool alternarTituloEventoAgenda(uint32_t agora) {
     eventoAgendaEmCurso = true;
     if (titulo != tituloEventoAgendaAtual) {
         tituloEventoAgendaAtual = titulo;
-        avisoAgendaAtual = String("Agenda: ") + titulo;
+        escolherFace(FACE_CURIOSO);
+        reacaoAmbienteAtual = FACE_CURIOSO;
+        grupoFrasesAtual = PHRASES_AGENDA;
+        if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+            reacaoAppPendente = true;
+            grupoReacaoAppPendente = PHRASES_AGENDA;
+        }
+        mensagemEventoAgenda = titulo;
         tituloAgendaVisivel = true;
-        mensagemAtual = avisoAgendaAtual.c_str();
+        mensagemAtual = mensagemEventoAgenda.c_str();
         falaVisivel = true;
         proximaAlternanciaAgenda = agora + 7000UL;
         return true;
@@ -144,8 +216,8 @@ bool alternarTituloEventoAgenda(uint32_t agora) {
             grupoFrasesAtual, static_cast<uint32_t>(random(0, 1000000)));
     } else {
         tituloAgendaVisivel = true;
-        avisoAgendaAtual = String("Agenda: ") + titulo;
-        mensagemAtual = avisoAgendaAtual.c_str();
+        mensagemEventoAgenda = titulo;
+        mensagemAtual = mensagemEventoAgenda.c_str();
     }
     falaVisivel = true;
     proximaAlternanciaAgenda = agora + 7000UL;
@@ -158,16 +230,267 @@ void escolherReacao(FaceReaction reacao, PhraseGroup grupoFrases) {
     mostrarFala(grupoFrases);
 }
 
-void desenharMarcasDeIdade() {
-    if (idadeBateriaAtual >= BATTERY_AGE_AGING) {
-        M5Cardputer.Display.drawFastHLine(76, 43, 11, WHITE);
-        M5Cardputer.Display.drawFastHLine(165, 43, 11, WHITE);
+void registrarReacaoApp(FaceReaction reacao, PhraseGroup grupoFrases) {
+    escolherFace(reacao);
+    reacaoAmbienteAtual = reacao;
+    grupoFrasesAtual = grupoFrases;
+    grupoReacaoAppPendente = grupoFrases;
+    reacaoAppPendente = true;
+}
+
+void atualizarProgressoPomodoro() {
+    NativeApps::updatePomodoro(millis());
+    const uint32_t concluidos =
+        NativeApps::pomodoro.completedFocusSessions;
+    if (concluidos == pomodorosSalvos) return;
+
+    pomodorosSalvos = concluidos;
+    memoriaBuddy.putUInt("pomodoros", pomodorosSalvos);
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        escolherReacao(FACE_MUSICA, PHRASES_POMODORO);
+        renderizarTela();
+    } else {
+        registrarReacaoApp(FACE_MUSICA, PHRASES_POMODORO);
     }
-    if (idadeBateriaAtual >= BATTERY_AGE_OLD) {
-        M5Cardputer.Display.drawFastHLine(72, 48, 8, WHITE);
-        M5Cardputer.Display.drawFastHLine(172, 48, 8, WHITE);
-        M5Cardputer.Display.drawPixel(84, 40, WHITE);
-        M5Cardputer.Display.drawPixel(166, 40, WHITE);
+}
+
+void atualizarProgressoAfinador() {
+    if (NativeApps::tunerSuccessCount == afinacoesConfirmadasVistas) return;
+    afinacoesConfirmadasVistas = NativeApps::tunerSuccessCount;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
+        renderizarTela();
+    } else {
+        registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
+    }
+}
+
+bool detectarComboRiff(const Keyboard_Class::KeysState& teclas,
+                       uint32_t agora) {
+    static const char combo[] = "riff";
+    if (agora - ultimaTeclaComboRiff > 1800UL) indiceComboRiff = 0;
+    ultimaTeclaComboRiff = agora;
+
+    for (char tecla : teclas.word) {
+        if (tecla >= 'A' && tecla <= 'Z') tecla += 'a' - 'A';
+        if (tecla == combo[indiceComboRiff]) {
+            ++indiceComboRiff;
+            if (indiceComboRiff == sizeof(combo) - 1) {
+                indiceComboRiff = 0;
+                return true;
+            }
+        } else {
+            indiceComboRiff = tecla == combo[0] ? 1 : 0;
+        }
+    }
+    return false;
+}
+
+void processarCarinho(uint32_t agora) {
+    if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+        if (carinhoEmCurso && M5Cardputer.BtnA.isReleased()) {
+            carinhoEmCurso = false;
+            carinhoAte = agora + 2500UL;
+        }
+        if (carinhoAtivo && !carinhoEmCurso &&
+            static_cast<int32_t>(agora - carinhoAte) >= 0) {
+            carinhoAtivo = false;
+            carinhoForte = false;
+            grupoFrasesAtual = grupoAntesCarinho;
+        }
+        return;
+    }
+
+    if (M5Cardputer.BtnA.wasPressed()) {
+        carinhoAtivo = true;
+        carinhoForte = false;
+        carinhoEmCurso = true;
+        carinhoPressionadoEm = agora;
+        ultimaInteracaoUsuario = agora;
+        carinhoAte = agora + 4000UL;
+        grupoAntesCarinho = grupoFrasesAtual;
+        mostrarFala(PHRASES_AFFECTION);
+        renderizarTela();
+    }
+
+    if (M5Cardputer.BtnA.wasDoubleClicked()) {
+        if (!carinhoAtivo) grupoAntesCarinho = grupoFrasesAtual;
+        carinhoAtivo = true;
+        carinhoForte = true;
+        carinhoEmCurso = false;
+        carinhoAte = agora + 4000UL;
+        ultimaInteracaoUsuario = agora;
+        mostrarFala(PHRASES_AFFECTION);
+        renderizarTela();
+    }
+
+    if (carinhoEmCurso && carinhoAtivo && !carinhoForte &&
+        M5Cardputer.BtnA.isHolding() &&
+        agora - carinhoPressionadoEm >= 700UL) {
+        carinhoForte = true;
+        carinhoAte = agora + 4000UL;
+        mostrarFala(PHRASES_AFFECTION);
+        renderizarTela();
+    }
+
+    if (M5Cardputer.BtnA.wasReleased() && carinhoEmCurso) {
+        carinhoEmCurso = false;
+        carinhoAte = agora + 2500UL;
+    }
+
+    if (carinhoAtivo && !carinhoEmCurso &&
+        static_cast<int32_t>(agora - carinhoAte) >= 0) {
+        carinhoAtivo = false;
+        carinhoForte = false;
+        grupoFrasesAtual = grupoAntesCarinho;
+        renderizarTela();
+    }
+}
+
+void atualizarRotinaHorario(bool conectado, uint32_t agoraMs) {
+    const time_t agora = time(nullptr);
+    if (agora < 1700000000) {
+        if (conectado && agoraMs - ultimaTentativaNtp >= 30000UL) {
+            configTzTime("BRT3", "pool.ntp.org", "time.google.com");
+            ultimaTentativaNtp = agoraMs;
+        }
+        return;
+    }
+
+    struct tm local;
+    if (!localtime_r(&agora, &local)) return;
+    const int32_t dia = (local.tm_year + 1900) * 366 + local.tm_yday;
+    const int8_t periodo = local.tm_hour >= 5 && local.tm_hour < 12 ? 0 :
+                           local.tm_hour < 18 && local.tm_hour >= 12 ? 1 : 2;
+    if (dia == ultimoDiaParte && periodo == ultimoPeriodoDoDia) return;
+
+    ultimoDiaParte = dia;
+    ultimoPeriodoDoDia = periodo;
+    memoriaBuddy.putInt("time_day", dia);
+    memoriaBuddy.putInt("time_part", periodo);
+    escolherFace(FACE_CURIOSO);
+    reacaoAmbienteAtual = FACE_CURIOSO;
+    grupoFrasesAtual = PHRASES_TIME;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        mostrarFala(PHRASES_TIME);
+        renderizarTela();
+    } else {
+        reacaoAppPendente = true;
+        grupoReacaoAppPendente = PHRASES_TIME;
+    }
+}
+
+void avisarProximoEvento(uint32_t agoraMs) {
+    if (!calendarSettings.enabled()) return;
+    const GoogleCalendar::Event* evento = googleCalendar.nextEventWithin(30);
+    if (!evento) return;
+    const int64_t agoraEpochMs = static_cast<int64_t>(time(nullptr)) * 1000LL;
+    const int64_t faltamMs = evento->start - agoraEpochMs;
+    const uint8_t marcoMinutos = faltamMs <= 10LL * 60000LL ? 10 : 30;
+    const String marcoTexto = String(static_cast<unsigned int>(marcoMinutos));
+    const String chave = String(static_cast<uint32_t>(evento->start / 1000LL)) +
+                         ":" + evento->title + ":" + marcoTexto;
+    if (chave == ultimoEventoLembrado) return;
+
+    ultimoEventoLembrado = chave;
+    mensagemLembreteAgenda = String("Em ate ") + marcoTexto + " min: " +
+                             evento->title;
+    mensagemAtual = mensagemLembreteAgenda.c_str();
+    falaVisivel = true;
+    sumirFalaEm = agoraMs + 8000UL;
+    proximaFalaEm = sumirFalaEm + 1000UL;
+    escolherFace(FACE_CURIOSO);
+    reacaoAmbienteAtual = FACE_CURIOSO;
+    grupoFrasesAtual = PHRASES_AGENDA;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        renderizarTela();
+    } else {
+        reacaoAppPendente = true;
+        grupoReacaoAppPendente = PHRASES_AGENDA;
+    }
+}
+
+void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
+    const uint32_t agora = millis();
+    if (!verificadoEm || agora - verificadoEm > 10UL * 60UL * 1000UL) return;
+
+    if (disponivel) {
+        falhasInternetConsecutivas = 0;
+        if (internetDisponibilidadeConhecida && !internetEstaDisponivel) {
+            internetEstaDisponivel = true;
+            if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+                escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_UP);
+                renderizarTela();
+            } else {
+                registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERNET_UP);
+            }
+        } else {
+            internetEstaDisponivel = true;
+            internetDisponibilidadeConhecida = true;
+        }
+        return;
+    }
+
+    if (falhasInternetConsecutivas < 2) ++falhasInternetConsecutivas;
+    if (falhasInternetConsecutivas < 2 ||
+        (internetDisponibilidadeConhecida && !internetEstaDisponivel)) {
+        return;
+    }
+
+    internetEstaDisponivel = false;
+    internetDisponibilidadeConhecida = true;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
+        renderizarTela();
+    } else {
+        registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
+    }
+}
+
+void atualizarEstadoInternet(bool wifiConectado) {
+    if (!wifiConectado) {
+        // A perda do Wi-Fi já tem reação própria; não a confunde com falha
+        // da internet enquanto ainda não existe uma conexão local.
+        internetDisponibilidadeConhecida = false;
+        internetEstaDisponivel = false;
+        falhasInternetConsecutivas = 0;
+        return;
+    }
+
+    if (weatherDisplay.internetStatusKnown() &&
+        weatherDisplay.internetCheckAt() != ultimoCheckClimaProcessado) {
+        ultimoCheckClimaProcessado = weatherDisplay.internetCheckAt();
+        processarResultadoInternet(weatherDisplay.internetReachable(),
+                                   ultimoCheckClimaProcessado);
+    }
+    if (googleCalendar.internetStatusKnown() &&
+        googleCalendar.internetCheckAt() != ultimoCheckAgendaProcessado) {
+        ultimoCheckAgendaProcessado = googleCalendar.internetCheckAt();
+        processarResultadoInternet(googleCalendar.internetReachable(),
+                                   ultimoCheckAgendaProcessado);
+    }
+}
+
+PhraseGroup selecionarGrupoClimatico() {
+    const int temperatura = weatherDisplay.temperature();
+    if (temperatura <= 12) return PHRASES_WEATHER_COLD;
+    if (temperatura >= 30) return PHRASES_WEATHER_HOT;
+
+    switch (weatherDisplay.icon()) {
+        case WEATHER_ICON_SUN:
+        case WEATHER_ICON_MOON:
+            return PHRASES_WEATHER_SUN;
+        case WEATHER_ICON_PARTLY_CLOUDY:
+        case WEATHER_ICON_CLOUD:
+        case WEATHER_ICON_FOG:
+            return PHRASES_WEATHER_CLOUD;
+        case WEATHER_ICON_RAIN:
+        case WEATHER_ICON_SNOW:
+            return PHRASES_WEATHER_RAIN;
+        case WEATHER_ICON_THUNDER:
+            return PHRASES_WEATHER_STORM;
+        default:
+            return PHRASES_WEATHER;
     }
 }
 
@@ -287,6 +610,33 @@ void desenharSino(int x, int y) {
     M5Cardputer.Display.drawPixel(x + 7, y, YELLOW);
 }
 
+void desenharIconeBateriaCarregando(int x, int y) {
+    M5Cardputer.Display.drawRoundRect(x, y + 2, 15, 9, 2, GREEN);
+    M5Cardputer.Display.fillRect(x + 15, y + 4, 2, 5, GREEN);
+    M5Cardputer.Display.fillRect(x + 2, y + 4, 10, 5, GREEN);
+    M5Cardputer.Display.drawLine(x + 8, y + 3, x + 6, y + 6, BLACK);
+    M5Cardputer.Display.drawLine(x + 6, y + 6, x + 9, y + 6, BLACK);
+    M5Cardputer.Display.drawLine(x + 9, y + 6, x + 7, y + 9, BLACK);
+}
+
+void desenharCoracao(int x, int y, uint16_t color) {
+    M5Cardputer.Display.fillCircle(x + 4, y + 4, 4, color);
+    M5Cardputer.Display.fillCircle(x + 10, y + 4, 4, color);
+    M5Cardputer.Display.fillTriangle(x, y + 5, x + 14, y + 5,
+                                     x + 7, y + 14, color);
+}
+
+void desenharRostoCarinho() {
+    desenharCoracao(HOME_BUDDY_X + 35, HOME_BUDDY_Y + 44, RED);
+    desenharCoracao(HOME_BUDDY_X + 94, HOME_BUDDY_Y + 44, RED);
+    if (carinhoForte) {
+        M5Cardputer.Display.drawFastVLine(HOME_BUDDY_X + 26,
+                                          HOME_BUDDY_Y + 45, 8, YELLOW);
+        M5Cardputer.Display.drawFastVLine(HOME_BUDDY_X + 122,
+                                          HOME_BUDDY_Y + 45, 8, YELLOW);
+    }
+}
+
 void renderizarInicio() {
     M5Cardputer.Display.fillScreen(BLACK);
     M5Cardputer.Display.setTextSize(1);
@@ -304,28 +654,31 @@ void renderizarInicio() {
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawRightString("WiFi", 238, 2);
     }
-    if (calendarSettings.enabled() && googleCalendar.hasEventsToday()) {
+    if (calendarSettings.enabled() && googleCalendar.hasRelevantEvents()) {
         desenharSino(220, 15);
     }
-    if (idadeBateriaAtual == BATTERY_AGE_SKELETON) {
-        desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y,
-                               epd_bitmap_madbit_skeleton_shape, WHITE);
-        desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y,
-                               epd_bitmap_madbit_skeleton_ink, BLACK);
-    } else {
-        desenharBitmapAmpliado(
-            HOME_BUDDY_X, HOME_BUDDY_Y,
-            bitmapDaReacao(reacaoAtual, variacaoAtual), GREEN);
-        desenharMarcasDeIdade();
+    if (bateriaCarregando) {
+        desenharIconeBateriaCarregando(220, 33);
     }
+    const FaceReaction reacaoVisual = carinhoAtivo ? FACE_MUSICA : reacaoAtual;
+    const uint8_t variacaoVisual = carinhoAtivo
+                                       ? (carinhoForte ? 1 : 0)
+                                       : variacaoAtual;
+    const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
+    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, GREEN);
+    if (carinhoAtivo) desenharRostoCarinho();
     desenharFraseInicio();
 }
 
 void renderizarMenu() {
     desenharMoldura("MENU PRINCIPAL");
-    for (int i = 0; i < StateMachine::NUM_OPCOES_MENU; ++i) {
-        const int y = 26 + i * 12;
-        const bool selecionada = i == stateMachine.getOpcaoSelecionada();
+    const int selecionadaAgora = stateMachine.getOpcaoSelecionada();
+    const int inicio = selecionadaAgora >= 7 ? selecionadaAgora - 6 : 0;
+    const int fim = min(inicio + 7,
+                        static_cast<int>(StateMachine::NUM_OPCOES_MENU));
+    for (int i = inicio; i < fim; ++i) {
+        const int y = 26 + (i - inicio) * 12;
+        const bool selecionada = i == selecionadaAgora;
         if (selecionada) {
             M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 12, 3, YELLOW);
         }
@@ -333,6 +686,10 @@ void renderizarMenu() {
         M5Cardputer.Display.drawString(selecionada ? ">" : " ", 17, y);
         M5Cardputer.Display.drawString(opcoesMenu[i], 31, y);
     }
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(
+        String(selecionadaAgora + 1) + "/" + String(StateMachine::NUM_OPCOES_MENU),
+        226, 107);
     desenharRodape(";/.: mover  ENTER: abrir");
 }
 
@@ -347,7 +704,7 @@ void renderizarStatus() {
     } else {
         snprintf(linha, sizeof(linha), "Bateria: indisponivel");
     }
-    M5Cardputer.Display.drawString(linha, 16, 29);
+    M5Cardputer.Display.drawString(linha, 16, 28);
 
     const uint32_t uptimeSegundos = millis() / 1000UL;
     const uint32_t dias = uptimeSegundos / 86400UL;
@@ -357,23 +714,31 @@ void renderizarStatus() {
              static_cast<unsigned long>(dias),
              static_cast<unsigned long>(horas),
              static_cast<unsigned long>(minutos));
-    M5Cardputer.Display.drawString(linha, 16, 46);
+    M5Cardputer.Display.drawString(linha, 16, 42);
 
     snprintf(linha, sizeof(linha), "Heap livre: %lu KB",
              static_cast<unsigned long>(ESP.getFreeHeap() / 1024UL));
-    M5Cardputer.Display.drawString(linha, 16, 63);
+    M5Cardputer.Display.drawString(linha, 16, 56);
 
     snprintf(linha, sizeof(linha), "CPU: %u MHz",
              static_cast<unsigned int>(ESP.getCpuFreqMHz()));
-    M5Cardputer.Display.drawString(linha, 16, 80);
-    snprintf(linha, sizeof(linha), "Wi-Fi: %s",
-             WiFi.status() == WL_CONNECTED ? "conectado" : "desconectado");
-    M5Cardputer.Display.drawString(linha, 16, 97);
-    String climaStatus = "Clima: " + weatherDisplay.statusText(
-        wifiSettings.status() == WL_CONNECTED);
-    if (climaStatus.length() > 29) climaStatus = climaStatus.substring(0, 26) + "...";
-    M5Cardputer.Display.drawString(climaStatus, 16, 108);
-    desenharRodape("`: voltar");
+    M5Cardputer.Display.drawString(linha, 16, 70);
+    if (WiFi.status() == WL_CONNECTED) {
+        snprintf(linha, sizeof(linha), "Wi-Fi: %d dBm  %s",
+                 WiFi.RSSI(), WiFi.localIP().toString().c_str());
+    } else {
+        snprintf(linha, sizeof(linha), "Wi-Fi: desconectado");
+    }
+    M5Cardputer.Display.drawString(linha, 16, 84);
+    String internetStatus = !internetDisponibilidadeConhecida
+        ? "Internet: aguardando" : internetEstaDisponivel
+            ? "Internet: disponivel" : "Internet: sem resposta";
+    M5Cardputer.Display.drawString(internetStatus, 16, 98);
+    snprintf(linha, sizeof(linha), "Mic RMS: %u  Foco: %lu  Agenda: %u d",
+             static_cast<unsigned int>(rotinaBarulhoAmbiente.rms()),
+             static_cast<unsigned long>(pomodorosSalvos),
+             static_cast<unsigned int>(diasAgendaSalvos));
+    M5Cardputer.Display.drawString(linha, 16, 112);
 }
 
 void renderizarConfiguracoes() {
@@ -465,6 +830,31 @@ void renderizarTela() {
         case TELA_AFINADOR:
             NativeApps::drawTuner();
             break;
+        case TELA_RUIDO:
+            NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
+                                         rotinaBarulhoAmbiente.ready());
+            break;
+        case TELA_REDE: {
+            const bool connected = WiFi.status() == WL_CONNECTED;
+            const String agenda = googleCalendar.statusMessage(
+                calendarSettings.enabled(), connected,
+                String(GOOGLE_CALENDAR_ENDPOINT).length() &&
+                    String(GOOGLE_CALENDAR_KEY).length());
+            NativeApps::drawNetworkDiagnostic(
+                connected, connected ? WiFi.SSID() : String(),
+                connected ? WiFi.RSSI() : 0,
+                connected ? WiFi.localIP().toString() : String("--"),
+                connected ? WiFi.gatewayIP().toString() : String("--"),
+                internetDisponibilidadeConhecida, internetEstaDisponivel,
+                weatherDisplay.statusText(connected), agenda);
+            break;
+        }
+        case TELA_TAREFAS:
+            NativeApps::drawTasks(M5Cardputer.Keyboard.keysState());
+            break;
+        case TELA_BLE:
+            NativeApps::drawBleScanner();
+            break;
     }
 }
 
@@ -490,11 +880,32 @@ void processarRotinas() {
             escolherFace(FACE_RUIDO);
             reacaoAmbienteAtual = FACE_RUIDO;
             grupoFrasesAtual = PHRASES_NOISE;
+            if ((!ultimoArpejoDeRuido ||
+                 agora - ultimoArpejoDeRuido >= 90000UL) &&
+                solicitarArpejo(ARPEGGIO_NOISE, agora)) {
+                ultimoArpejoDeRuido = agora;
+            }
+            if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
+                mostrarFala(PHRASES_NOISE);
+                ultimaFalaAmbiente = agora;
+            }
+            if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+                reacaoAppPendente = true;
+                grupoReacaoAppPendente = PHRASES_NOISE;
+            }
             mudou = true;
         } else if (eventos[i] == ROUTINE_EVENT_AMBIENT_SILENCE) {
             escolherFace(FACE_IRONIA);
             reacaoAmbienteAtual = FACE_IRONIA;
             grupoFrasesAtual = PHRASES_SILENCE;
+            if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
+                mostrarFala(PHRASES_SILENCE);
+                ultimaFalaAmbiente = agora;
+            }
+            if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+                reacaoAppPendente = true;
+                grupoReacaoAppPendente = PHRASES_SILENCE;
+            }
             mudou = true;
         }
     }
@@ -508,14 +919,15 @@ void processarRotinas() {
             ultimaReacaoIdle = agora;
             mudou = true;
         } else if (!reacaoCuriosaAtiva &&
-                   agora - ultimaReacaoIdle >= INTERVALO_REACAO_IDLE_MS) {
+                   agora - ultimaInteracaoUsuario >= 45000UL &&
+                   agora - ultimaReacaoIdle >= 60000UL) {
             escolherFace(FACE_CURIOSO);
             reacaoCuriosaAtiva = true;
             ultimaReacaoIdle = agora;
             mudou = true;
         }
 
-        if (!eventoAgendaEmCurso &&
+        if (!eventoAgendaEmCurso && !carinhoAtivo &&
             static_cast<int32_t>(agora - proximaFalaEm) >= 0) {
             mostrarFala(grupoFrasesAtual);
             mudou = true;
@@ -527,6 +939,21 @@ void processarRotinas() {
     }
 }
 
+void memorizarDiaComAgenda() {
+    if (!googleCalendar.fetched() || !googleCalendar.hasEventsToday()) return;
+    const time_t agora = time(nullptr);
+    if (agora < 1700000000) return;
+    struct tm local;
+    if (!localtime_r(&agora, &local)) return;
+    const int32_t dia = (local.tm_year + 1900) * 366 + local.tm_yday;
+    if (dia == ultimoDiaAgendaSalvo) return;
+
+    ultimoDiaAgendaSalvo = dia;
+    ++diasAgendaSalvos;
+    memoriaBuddy.putInt("agenda_day", dia);
+    memoriaBuddy.putUInt("agenda_days", diasAgendaSalvos);
+}
+
 void atualizarIdadePelaBateria() {
     const uint32_t agora = millis();
     if (agora - ultimaLeituraBateria < 15000UL) {
@@ -534,16 +961,49 @@ void atualizarIdadePelaBateria() {
     }
     ultimaLeituraBateria = agora;
 
+    const bool cargaAnterior = bateriaCarregando;
+    bateriaCarregando = M5Cardputer.Power.isCharging() ==
+                        m5::Power_Class::is_charging_t::is_charging;
+
     const int nivelBateria = M5Cardputer.Power.getBatteryLevel();
+    const bool bateriaChegouCompleta =
+        nivelBateria >= 100 && (bateriaCarregando || cargaAnterior);
+    if (nivelBateria >= 0 && nivelBateria < 100) {
+        cargaCompletaNotificada = false;
+    }
+    if (nivelBateria > 17) {
+        bateriaBaixaNotificada = false;
+    } else if (nivelBateria >= 0 && nivelBateria <= 15 &&
+               !bateriaBaixaNotificada) {
+        // Tenta novamente se o áudio estiver temporariamente indisponível;
+        // rearma depois que a bateria passar de 17%.
+        bateriaBaixaNotificada =
+            solicitarArpejo(ARPEGGIO_LOW_BATTERY, agora);
+    }
+    if (bateriaChegouCompleta) {
+        if (!cargaCompletaNotificada) {
+            solicitarArpejo(ARPEGGIO_CHARGE_COMPLETE, agora);
+            cargaCompletaNotificada = true;
+        }
+    } else if (cargaAnterior != bateriaCarregando && bateriaCarregando) {
+        solicitarArpejo(ARPEGGIO_CHARGING, agora);
+    }
+
     const BatteryAgeStage novaIdade = BatteryAge::fromPercent(nivelBateria);
     if (novaIdade == BATTERY_AGE_UNKNOWN) {
+        if (cargaAnterior != bateriaCarregando &&
+            stateMachine.getEstado() == TELA_PRINCIPAL) {
+            renderizarTela();
+        }
         return;
     }
     if (!bateriaInicializada) {
         idadeBateriaAtual = novaIdade;
         bateriaInicializada = true;
-        if (novaIdade == BATTERY_AGE_SKELETON) {
-            mostrarFala(PHRASES_SKELETON);
+        if (novaIdade >= BATTERY_AGE_AGING) {
+            mostrarFala(novaIdade == BATTERY_AGE_SKELETON
+                            ? PHRASES_SKELETON
+                            : PHRASES_BATTERY);
         }
         if (stateMachine.getEstado() == TELA_PRINCIPAL) {
             renderizarTela();
@@ -551,6 +1011,10 @@ void atualizarIdadePelaBateria() {
         return;
     }
     if (novaIdade == idadeBateriaAtual) {
+        if (cargaAnterior != bateriaCarregando &&
+            stateMachine.getEstado() == TELA_PRINCIPAL) {
+            renderizarTela();
+        }
         return;
     }
 
@@ -558,8 +1022,23 @@ void atualizarIdadePelaBateria() {
     idadeBateriaAtual = novaIdade;
     if (novaIdade == BATTERY_AGE_SKELETON) {
         mostrarFala(PHRASES_SKELETON);
+        if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+            reacaoAppPendente = true;
+            grupoReacaoAppPendente = PHRASES_SKELETON;
+        }
     } else if (idadeAnterior == BATTERY_AGE_SKELETON) {
         mostrarFala(PHRASES_IRONY);
+    } else {
+        escolherFace(FACE_CURIOSO);
+        reacaoAmbienteAtual = FACE_CURIOSO;
+        mostrarFala(PHRASES_BATTERY);
+    }
+    if (stateMachine.getEstado() != TELA_PRINCIPAL &&
+        novaIdade != BATTERY_AGE_SKELETON) {
+        reacaoAppPendente = true;
+        grupoReacaoAppPendente = idadeAnterior == BATTERY_AGE_SKELETON
+                                     ? PHRASES_IRONY
+                                     : PHRASES_BATTERY;
     }
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         renderizarTela();
@@ -569,14 +1048,35 @@ void atualizarIdadePelaBateria() {
 void setup() {
     Serial.begin(115200);
     auto cfg = M5.config();
+    // O fallback padrão do M5Unified para ESP32-S3 é AtomS3Lite; isso
+    // configura pinos de áudio errados se a detecção automática falhar.
+    cfg.fallback_board = m5::board_t::board_M5Cardputer;
+    cfg.internal_mic = true;
+    cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
+    memoriaBuddy.begin("buddy_mem", false);
+    audioBloqueadoAposReset = audioInterrompidoPorReset;
+    audioInterrompidoPorReset = false;
+    somInicialTocado = audioBloqueadoAposReset;
+    audioCooldownAte = millis() + (audioBloqueadoAposReset ? 5000UL : 0UL);
+    somInicialAgendadoPara = millis() + 5000UL;
+    pomodorosSalvos = memoriaBuddy.getUInt("pomodoros", 0);
+    NativeApps::pomodoro.completedFocusSessions = pomodorosSalvos;
+    diasAgendaSalvos = static_cast<uint16_t>(
+        memoriaBuddy.getUInt("agenda_days", 0));
+    ultimoDiaAgendaSalvo = memoriaBuddy.getInt("agenda_day", -1);
+    ultimoDiaParte = memoriaBuddy.getInt("time_day", -1);
+    ultimoPeriodoDoDia = static_cast<int8_t>(
+        memoriaBuddy.getInt("time_part", -1));
     gerenciadorRotinas.add(rotinaBarulhoAmbiente);
     gerenciadorRotinas.begin();
     idadeBateriaAtual = BatteryAge::fromPercent(
         M5Cardputer.Power.getBatteryLevel());
+    bateriaCarregando = M5Cardputer.Power.isCharging() ==
+                        m5::Power_Class::is_charging_t::is_charging;
     bateriaInicializada = idadeBateriaAtual != BATTERY_AGE_UNKNOWN;
     ultimaLeituraBateria = millis();
 
@@ -595,6 +1095,7 @@ void setup() {
 
     randomSeed(micros());
     ultimaReacaoIdle = millis();
+    ultimaInteracaoUsuario = millis();
     escolherReacao(FACE_IRONIA,
                     idadeBateriaAtual == BATTERY_AGE_SKELETON
                         ? PHRASES_SKELETON
@@ -605,37 +1106,87 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();
+    const uint32_t agoraAudio = millis();
+    if (audioBloqueadoAposReset &&
+        static_cast<int32_t>(agoraAudio - audioCooldownAte) >= 0) {
+        audioBloqueadoAposReset = false;
+    }
+    if (!somInicialTocado &&
+        static_cast<int32_t>(agoraAudio - somInicialAgendadoPara) >= 0 &&
+        stateMachine.getEstado() == TELA_PRINCIPAL) {
+        somInicialTocado = true;
+        solicitarArpejo(ARPEGGIO_BOOT, agoraAudio);
+    }
+    atualizarProgressoPomodoro();
+    atualizarProgressoAfinador();
     processarRotinas();
+    processarCarinho(millis());
     atualizarIdadePelaBateria();
 
     const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
+    atualizarRotinaHorario(wifiConectado, millis());
     const bool climaAtualizado = weatherDisplay.update(
         wifiSettings.city(), wifiConectado, millis());
-    const String avisoAgenda = googleCalendar.update(
+    static int assinaturaClimaAnterior = -1;
+    bool climaMudouDeVerdade = false;
+    if (climaAtualizado && weatherDisplay.hasTemperature()) {
+        const int assinaturaClima =
+            static_cast<int>(weatherDisplay.icon()) * 32 +
+            (weatherDisplay.temperature() + 50) / 5;
+        if (assinaturaClimaAnterior < 0 ||
+            assinaturaClima != assinaturaClimaAnterior) {
+            const PhraseGroup grupoClima = selecionarGrupoClimatico();
+            escolherFace(FACE_CURIOSO);
+            reacaoAmbienteAtual = FACE_CURIOSO;
+            grupoFrasesAtual = grupoClima;
+            if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+                mostrarFala(grupoClima);
+            } else {
+                reacaoAppPendente = true;
+                grupoReacaoAppPendente = grupoClima;
+            }
+            climaMudouDeVerdade = true;
+        }
+        assinaturaClimaAnterior = assinaturaClima;
+    }
+    googleCalendar.update(
         GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
         calendarSettings.enabled(), wifiConectado,
         calendarSettings.intervalMinutes(), millis());
+    atualizarEstadoInternet(wifiConectado);
+    memorizarDiaComAgenda();
+    avisarProximoEvento(millis());
     const bool agendaMudou = alternarTituloEventoAgenda(millis());
     static uint32_t ultimaRevisaoAgenda = 0;
     const bool listaAgendaMudou = googleCalendar.revision() != ultimaRevisaoAgenda;
     ultimaRevisaoAgenda = googleCalendar.revision();
-    if (avisoAgenda.length() && !eventoAgendaEmCurso) {
-        avisoAgendaAtual = avisoAgenda;
-        mensagemAtual = avisoAgendaAtual.c_str();
-        falaVisivel = true;
-        sumirFalaEm = millis() + 10000UL;
-        proximaFalaEm = sumirFalaEm + 1000UL;
-    }
+    static bool haviaEventoRelevante = false;
+    const bool haEventoRelevante = calendarSettings.enabled() &&
+                                   googleCalendar.hasRelevantEvents();
+    const bool iconeAgendaMudou = haEventoRelevante != haviaEventoRelevante;
+    haviaEventoRelevante = haEventoRelevante;
     static bool wifiConectadoAnterior = false;
     const bool wifiMudou = wifiConectado != wifiConectadoAnterior;
     wifiConectadoAnterior = wifiConectado;
-    if ((climaAtualizado || wifiMudou || avisoAgenda.length() || agendaMudou ||
-         listaAgendaMudou) &&
+    if (wifiMudou) {
+        if (wifiConectado) {
+            weatherDisplay.refreshAfterReconnect();
+            googleCalendar.refreshAfterReconnect();
+        }
+        if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+            escolherReacao(FACE_CURIOSO, PHRASES_DEV);
+        } else {
+            registrarReacaoApp(FACE_CURIOSO, PHRASES_DEV);
+        }
+    }
+    if ((climaAtualizado || wifiMudou || agendaMudou || listaAgendaMudou ||
+         iconeAgendaMudou || climaMudouDeVerdade) &&
         stateMachine.getEstado() == TELA_PRINCIPAL) {
         renderizarTela();
     }
 
     if (M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+        ultimaInteracaoUsuario = millis();
         const Keyboard_Class::KeysState teclas = M5Cardputer.Keyboard.keysState();
         const EstadoTela tela = stateMachine.getEstado();
         // Use as teclas que carregam os simbolos da camada Fn como atalhos
@@ -651,11 +1202,18 @@ void loop() {
                           M5Cardputer.Keyboard.isKeyPressed('R');
         bool redesenhar = false;
 
+        if (tela == TELA_PRINCIPAL && detectarComboRiff(teclas, millis())) {
+            escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
+            solicitarArpejo(ARPEGGIO_ROCK_RIFF, millis());
+            redesenhar = true;
+        }
+
         if (tela == TELA_POMODORO &&
             !(KeyboardControls::escape(teclas, 0) || keyEscape)) {
             if (teclas.enter || keyP || keyR ||
                 KeyboardControls::character(teclas, 'p') ||
                 KeyboardControls::character(teclas, 'r')) {
+                registrarReacaoApp(FACE_MUSICA, PHRASES_POMODORO);
                 NativeApps::pomodoroKey(
                     teclas.enter ? "ENTER" :
                     (keyP || KeyboardControls::character(teclas, 'p'))
@@ -663,13 +1221,26 @@ void loop() {
                     millis());
             }
         } else if (tela == TELA_ORACULO && teclas.enter) {
+            registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
             NativeApps::nextOracle();
         } else if (tela == TELA_CONFIGURACOES && wifiSettings.editing()) {
             wifiSettings.handle(teclas, brilhoTela, keyUp, keyDown, keyLeft, keyRight);
             redesenhar = true;
+        } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
+            NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
+                                       memoriaBuddy);
+            redesenhar = true;
         } else if (KeyboardControls::escape(teclas, 0) || keyEscape) {
             if (tela != TELA_PRINCIPAL) {
                 stateMachine.voltar();
+                if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+                    if (reacaoAppPendente) {
+                        escolherReacao(FACE_CURIOSO, grupoReacaoAppPendente);
+                        reacaoAppPendente = false;
+                    } else {
+                        mostrarFala(PHRASES_INTERACTION);
+                    }
+                }
                 redesenhar = true;
             }
         } else if (tela == TELA_EVENTOS) {
@@ -685,6 +1256,31 @@ void loop() {
                 ++indiceEventoVisivel;
                 redesenhar = true;
             }
+        } else if (tela == TELA_TAREFAS) {
+            NativeApps::handleTaskKeys(teclas, keyUp, keyDown, false,
+                                       memoriaBuddy);
+            redesenhar = true;
+        } else if (tela == TELA_REDE) {
+            if (keyR || KeyboardControls::character(teclas, 'r')) {
+                weatherDisplay.refreshAfterReconnect();
+                googleCalendar.refreshAfterReconnect();
+                redesenhar = true;
+            }
+        } else if (tela == TELA_BLE) {
+            if (keyR || KeyboardControls::character(teclas, 'r')) {
+                M5Cardputer.Display.fillScreen(BLACK);
+                NativeApps::frame("SCANNER BLE");
+                M5Cardputer.Display.setTextColor(WHITE, BLACK);
+                M5Cardputer.Display.drawCenterString("Buscando por 3 segundos...", 120, 53);
+                NativeApps::scanBle();
+                redesenhar = true;
+            } else if ((keyUp || keyDown) && NativeApps::bleResults.getCount()) {
+                const int count = NativeApps::bleResults.getCount();
+                if (keyUp) NativeApps::bleSelected = NativeApps::bleSelected
+                    ? NativeApps::bleSelected - 1 : count - 1;
+                else NativeApps::bleSelected = (NativeApps::bleSelected + 1) % count;
+                redesenhar = true;
+            }
         } else if (tela != TELA_STATUS && tela != TELA_CONFIGURACOES &&
             tela != TELA_AGENDA &&
             (teclas.tab || (tela != TELA_MENU &&
@@ -693,6 +1289,7 @@ void loop() {
             redesenhar = true;
         } else if (tela == TELA_PRINCIPAL && teclas.enter) {
             stateMachine.abrirMenu();
+            registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERACTION);
             redesenhar = true;
         } else if (tela == TELA_MENU) {
             if (KeyboardControls::up(teclas, 0) || keyUp) {
@@ -706,13 +1303,20 @@ void loop() {
                 stateMachine.entrarNaOpcaoMenu()) {
                 switch (stateMachine.getEstado()) {
                     case TELA_POMODORO:
+                        registrarReacaoApp(FACE_CURIOSO, PHRASES_POMODORO);
                         NativeApps::beginPomodoro(millis());
                         break;
                     case TELA_ORACULO:
+                        registrarReacaoApp(FACE_CURIOSO, PHRASES_MUSIC);
                         NativeApps::beginOracle();
                         break;
                     case TELA_AFINADOR:
+                        cancelarArpejoParaAfinador();
+                        registrarReacaoApp(FACE_CURIOSO, PHRASES_MUSIC);
                         NativeApps::tunerBegin();
+                        break;
+                    case TELA_TAREFAS:
+                        NativeApps::loadTasks(memoriaBuddy);
                         break;
                     default:
                         break;
@@ -743,12 +1347,18 @@ void loop() {
     static uint32_t ultimaAtualizacaoWifiTela = 0;
     static uint32_t ultimaAtualizacaoAgendaTela = 0;
     static uint32_t ultimaAtualizacaoEventosTela = 0;
+    static uint32_t ultimaAtualizacaoRuidoTela = 0;
     if (stateMachine.getEstado() == TELA_POMODORO &&
         agora - ultimaAtualizacaoPomodoro >= 1000UL) {
         ultimaAtualizacaoPomodoro = agora;
         NativeApps::drawPomodoro(agora);
     } else if (stateMachine.getEstado() == TELA_AFINADOR) {
         NativeApps::tunerUpdate(agora);
+    } else if (stateMachine.getEstado() == TELA_RUIDO &&
+               agora - ultimaAtualizacaoRuidoTela >= 300UL) {
+        ultimaAtualizacaoRuidoTela = agora;
+        NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
+                                     rotinaBarulhoAmbiente.ready());
     } else if (stateMachine.getEstado() == TELA_AGENDA &&
                agora - ultimaAtualizacaoAgendaTela >= 1000UL) {
         ultimaAtualizacaoAgendaTela = agora;

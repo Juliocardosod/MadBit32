@@ -13,6 +13,7 @@ public:
     struct Event {
         String title;
         String time;
+        String endTime;
         int64_t start;
         int64_t end;
         bool allDay;
@@ -21,15 +22,17 @@ public:
     static const uint8_t MAX_EVENTS = 16;
 
     GoogleCalendar() : lastPoll_(0), lastAttempt_(0), lastClockAttempt_(0),
-                       lastNotifiedStart_(0), eventCount_(0),
+                       eventCount_(0),
                        clockRequested_(false), fetched_(false),
-                       revision_(0), eventDayKey_(-1) {}
+                       revision_(0), eventDayKey_(-1),
+                       internetStatusKnown_(false), internetReachable_(false),
+                       internetCheckAt_(0) {}
 
-    String update(const String& endpoint, const String& key,
-                  bool enabled, bool connected, uint8_t intervalMinutes,
-                  uint32_t nowMs) {
-        activeEventTitle_ = "";
-        if (!enabled || !endpoint.length() || !key.length()) return String();
+    void update(const String& endpoint, const String& key,
+                bool enabled, bool connected, uint8_t intervalMinutes,
+                uint32_t nowMs) {
+        activeEventMessage_ = "";
+        if (!enabled || !endpoint.length() || !key.length()) return;
 
         const time_t beforeSync = time(nullptr);
         if (connected && (!clockRequested_ ||
@@ -61,34 +64,79 @@ public:
             }
         }
 
-        if (now < 1700000000) return String();
+        if (now < 1700000000) return;
         const int64_t nowEpochMs = static_cast<int64_t>(now) * 1000LL;
         for (uint8_t i = 0; i < eventCount_; ++i) {
             const Event& event = events_[i];
             if (event.start <= nowEpochMs && event.end > nowEpochMs) {
-                activeEventTitle_ = event.title;
+                activeEventMessage_ = event.allDay
+                    ? String("Dia todo: ") + event.title
+                    : event.time + "-" + event.endTime + " " + event.title;
+                break;
             }
-            const int64_t delta = event.start - nowEpochMs;
-            if (event.allDay || delta < -180000LL || delta > 600000LL ||
-                event.start == lastNotifiedStart_) continue;
-            lastNotifiedStart_ = event.start;
-            return String("Agenda: ") + event.title;
         }
-        return String();
     }
 
-    const String& activeEventTitle() const { return activeEventTitle_; }
+    const String& activeEventMessage() const { return activeEventMessage_; }
     uint8_t eventCount() const { return eventCount_; }
     const Event& eventAt(uint8_t index) const { return events_[index]; }
     bool fetched() const { return fetched_; }
-    bool hasEventsToday() const { return fetched_ && eventCount_ > 0; }
+    bool hasRelevantEvents() const {
+        if (!fetched_) return false;
+        const time_t now = time(nullptr);
+        if (now < 1700000000) return false;
+        const int64_t nowEpochMs = static_cast<int64_t>(now) * 1000LL;
+        for (uint8_t i = 0; i < eventCount_; ++i) {
+            if (events_[i].end > nowEpochMs) return true;
+        }
+        return false;
+    }
+    bool hasEventsToday() const {
+        const time_t now = time(nullptr);
+        if (now < 1700000000) return false;
+        struct tm today;
+        if (!localtime_r(&now, &today)) return false;
+        for (uint8_t i = 0; i < eventCount_; ++i) {
+            time_t start = static_cast<time_t>(events_[i].start / 1000LL);
+            struct tm eventDay;
+            if (localtime_r(&start, &eventDay) &&
+                eventDay.tm_year == today.tm_year &&
+                eventDay.tm_yday == today.tm_yday) {
+                return true;
+            }
+        }
+        return false;
+    }
+    const Event* nextEventWithin(uint8_t minutes) const {
+        const time_t now = time(nullptr);
+        if (now < 1700000000) return nullptr;
+        const int64_t nowEpochMs = static_cast<int64_t>(now) * 1000LL;
+        const int64_t windowMs = static_cast<int64_t>(minutes) * 60000LL;
+        const Event* next = nullptr;
+        for (uint8_t i = 0; i < eventCount_; ++i) {
+            const Event& event = events_[i];
+            if (event.allDay || event.start <= nowEpochMs ||
+                event.start - nowEpochMs > windowMs) {
+                continue;
+            }
+            if (!next || event.start < next->start) next = &event;
+        }
+        return next;
+    }
     uint32_t lastPoll() const { return lastPoll_; }
     uint32_t revision() const { return revision_; }
+    bool internetStatusKnown() const { return internetStatusKnown_; }
+    bool internetReachable() const { return internetReachable_; }
+    uint32_t internetCheckAt() const { return internetCheckAt_; }
     void requestRefresh() {
         fetched_ = false;
         lastPoll_ = 0;
         lastAttempt_ = 0;
         lastError_ = "Atualizando agenda...";
+    }
+    void refreshAfterReconnect() {
+        lastPoll_ = 0;
+        lastAttempt_ = 0;
     }
     String statusMessage(bool enabled, bool connected, bool configured) const {
         if (!configured) return "Falta URL/chave em CalendarConfig.h";
@@ -102,15 +150,23 @@ private:
     uint32_t lastPoll_;
     uint32_t lastAttempt_;
     uint32_t lastClockAttempt_;
-    int64_t lastNotifiedStart_;
     Event events_[MAX_EVENTS];
-    String activeEventTitle_;
+    String activeEventMessage_;
     uint8_t eventCount_;
     bool clockRequested_;
     bool fetched_;
     uint32_t revision_;
     int32_t eventDayKey_;
     String lastError_;
+    bool internetStatusKnown_;
+    bool internetReachable_;
+    uint32_t internetCheckAt_;
+
+    void recordInternetCheck(bool reachable) {
+        internetStatusKnown_ = true;
+        internetReachable_ = reachable;
+        internetCheckAt_ = millis();
+    }
 
     bool poll(const String& endpoint, const String& key) {
         String url = endpoint;
@@ -127,6 +183,9 @@ private:
             return false;
         }
         const int status = http.GET();
+        // Qualquer resposta HTTP confirma acesso à internet, mesmo que o
+        // Apps Script responda com erro de configuração ou autorização.
+        recordInternetCheck(status > 0);
         if (status != HTTP_CODE_OK) {
             Serial.printf("[agenda] HTTP %d\n", status);
             lastError_ = String("HTTP ") + String(status) + " " +
@@ -150,9 +209,9 @@ private:
             Serial.printf("[agenda] %s\n", lastError_.c_str());
             return false;
         }
-        if ((document["version"] | 0) != 2) {
+        if ((document["version"] | 0) != 3) {
             lastError_ = "Atualize e reimplante Code.gs";
-            Serial.println("[agenda] Implantacao antiga: API v2 necessaria");
+            Serial.println("[agenda] Implantacao antiga: API v3 necessaria");
             return false;
         }
 
@@ -163,6 +222,7 @@ private:
             Event& event = events_[eventCount_++];
             event.title = source["title"] | "Evento sem titulo";
             event.time = source["time"] | "--:--";
+            event.endTime = source["endTime"] | "--:--";
             event.start = source["start"] | static_cast<int64_t>(0);
             event.end = source["end"] | event.start;
             event.allDay = source["allDay"] | false;

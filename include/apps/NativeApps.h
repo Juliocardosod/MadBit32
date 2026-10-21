@@ -3,6 +3,8 @@
 
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include <Preferences.h>
+#include <NimBLEDevice.h>
 #include <math.h>
 
 namespace NativeApps {
@@ -14,14 +16,31 @@ struct PomodoroState {
     bool running;
     uint32_t deadline;
     uint32_t remaining;
+    uint32_t completedFocusSessions;
 };
 
-static PomodoroState pomodoro = {false, false, 0, FOCUS_MS};
+static PomodoroState pomodoro = {false, false, 0, FOCUS_MS, 0};
 static uint8_t oracleLast = 255;
 static bool tunerReady = false;
 static uint32_t tunerSampleAt = 0;
 static float tunerFrequency = 0.0f;
+static int tunerLastCents = 0;
+static uint32_t tunerSuccessCount = 0;
+static uint32_t tunerLastSignalAt = 0;
+static uint8_t tunerStableInTuneCount = 0;
+static bool tunerSuccessAnnounced = false;
+static String tunerCurrentNote;
 static int16_t tunerSamples[1024];
+static String taskTitles[5];
+static bool taskDone[5] = {false, false, false, false, false};
+static uint8_t taskCount = 0;
+static uint8_t taskSelected = 0;
+static bool taskEditing = false;
+static String taskDraft;
+static bool bleInitialized = false;
+static bool bleScanComplete = false;
+static uint8_t bleSelected = 0;
+static NimBLEScanResults bleResults;
 
 static const char* const oracleAnswers[] = {
     "Sim. Mas confira o amplificador.",
@@ -53,12 +72,19 @@ inline void footer(const char* text) {
     M5Cardputer.Display.drawString(text, 12, 117);
 }
 
-inline void drawPomodoro(uint32_t now) {
+inline bool updatePomodoro(uint32_t now) {
     if (pomodoro.running && static_cast<int32_t>(now - pomodoro.deadline) >= 0) {
+        if (!pomodoro.onBreak) ++pomodoro.completedFocusSessions;
         pomodoro.onBreak = !pomodoro.onBreak;
         pomodoro.remaining = pomodoro.onBreak ? BREAK_MS : FOCUS_MS;
         pomodoro.deadline = now + pomodoro.remaining;
+        return true;
     }
+    return false;
+}
+
+inline void drawPomodoro(uint32_t now) {
+    updatePomodoro(now);
     const uint32_t left = pomodoro.running
         ? (static_cast<int32_t>(pomodoro.deadline - now) > 0
             ? pomodoro.deadline - now : 0)
@@ -147,7 +173,12 @@ inline void nextOracle() {
 inline void tunerBegin() {
     tunerReady = M5Cardputer.Mic.isEnabled() && M5Cardputer.Mic.begin();
     tunerFrequency = 0.0f;
+    tunerLastCents = 0;
     tunerSampleAt = 0;
+    tunerLastSignalAt = 0;
+    tunerStableInTuneCount = 0;
+    tunerSuccessAnnounced = false;
+    tunerCurrentNote = "";
     frame("AFINADOR");
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
@@ -167,6 +198,21 @@ inline void drawTuner() {
     footer("`: sair");
 }
 
+inline float tunerCorrelation(const int16_t* samples, size_t count,
+                              int32_t mean, size_t lag) {
+    float corr = 0.0f;
+    float energyA = 0.0f;
+    float energyB = 0.0f;
+    for (size_t i = 0; i + lag < count; ++i) {
+        const float a = static_cast<float>(samples[i] - mean);
+        const float b = static_cast<float>(samples[i + lag] - mean);
+        corr += a * b;
+        energyA += a * a;
+        energyB += b * b;
+    }
+    return corr / (sqrtf(energyA * energyB) + 1.0f);
+}
+
 inline float detectFrequency(const int16_t* samples, size_t count, uint32_t rate) {
     int32_t mean = 0;
     for (size_t i = 0; i < count; ++i) mean += samples[i];
@@ -178,36 +224,48 @@ inline float detectFrequency(const int16_t* samples, size_t count, uint32_t rate
     }
     if (peak < 180) return 0.0f;
 
-    const size_t minLag = rate / 400;
-    const size_t maxLag = rate / 65;
+    // Faixa cromatica ampliada: aproximadamente B0 a B5 para instrumentos.
+    const size_t minLag = rate / 1000;
+    const size_t maxLag = rate / 30;
     float best = 0.0f;
     size_t bestLag = 0;
     for (size_t lag = minLag; lag <= maxLag && lag < count / 2; ++lag) {
-        float corr = 0.0f;
-        float energyA = 0.0f;
-        float energyB = 0.0f;
-        for (size_t i = 0; i + lag < count; ++i) {
-            const float a = static_cast<float>(samples[i] - mean);
-            const float b = static_cast<float>(samples[i + lag] - mean);
-            corr += a * b;
-            energyA += a * a;
-            energyB += b * b;
-        }
-        const float norm = corr / (sqrtf(energyA * energyB) + 1.0f);
+        const float norm = tunerCorrelation(samples, count, mean, lag);
         if (norm > best) {
             best = norm;
             bestLag = lag;
         }
     }
-    return best > 0.45f && bestLag ? static_cast<float>(rate) / bestLag : 0.0f;
+    if (best <= 0.45f || !bestLag) return 0.0f;
+
+    // Interpolacao entre os lags vizinhos reduz o erro de cents, especialmente
+    // nas notas agudas, onde um unico sample representa muitos hertz.
+    float lagRefinado = static_cast<float>(bestLag);
+    if (bestLag > minLag && bestLag + 1 < count / 2) {
+        const float anterior =
+            tunerCorrelation(samples, count, mean, bestLag - 1);
+        const float centro = best;
+        const float seguinte =
+            tunerCorrelation(samples, count, mean, bestLag + 1);
+        const float divisor = anterior - 2.0f * centro + seguinte;
+        if (fabsf(divisor) > 0.000001f) {
+            const float deslocamento =
+                0.5f * (anterior - seguinte) / divisor;
+            if (fabsf(deslocamento) <= 1.0f) {
+                lagRefinado += deslocamento;
+            }
+        }
+    }
+    return static_cast<float>(rate) / lagRefinado;
 }
 
-inline const char* noteName(float frequency, int& cents) {
+inline const char* noteName(float frequency, int& cents, int& octave) {
     static const char* const names[] = {"C", "C#", "D", "D#", "E", "F",
                                         "F#", "G", "G#", "A", "A#", "B"};
     const float midi = 69.0f + 12.0f * log2f(frequency / 440.0f);
     const int rounded = static_cast<int>(midi + 0.5f);
     cents = static_cast<int>((midi - rounded) * 100.0f);
+    octave = rounded / 12 - 1;
     return names[(rounded % 12 + 12) % 12];
 }
 
@@ -215,17 +273,59 @@ inline void tunerUpdate(uint32_t now) {
     if (!tunerReady || now - tunerSampleAt < 250) return;
     tunerSampleAt = now;
     if (M5Cardputer.Mic.record(tunerSamples, 1024, 8000)) {
-        tunerFrequency = detectFrequency(tunerSamples, 1024, 8000);
+        const float detectedFrequency =
+            detectFrequency(tunerSamples, 1024, 8000);
         frame("AFINADOR");
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        if (tunerFrequency < 1.0f) {
+        if (detectedFrequency < 1.0f) {
+            tunerStableInTuneCount = 0;
+            if (tunerLastSignalAt && now - tunerLastSignalAt >= 2000UL) {
+                tunerSuccessAnnounced = false;
+            }
             M5Cardputer.Display.setTextSize(1);
-            M5Cardputer.Display.drawCenterString("Aguardando som...", 120, 49);
+            if (tunerCurrentNote.length()) {
+                char line[40];
+                snprintf(line, sizeof(line), "%s  %.1f Hz",
+                         tunerCurrentNote.c_str(), tunerFrequency);
+                M5Cardputer.Display.setTextSize(2);
+                M5Cardputer.Display.drawCenterString(line, 120, 38);
+                snprintf(line, sizeof(line), "%+d cents", tunerLastCents);
+                M5Cardputer.Display.setTextSize(1);
+                M5Cardputer.Display.drawCenterString(line, 120, 73);
+                M5Cardputer.Display.drawCenterString(
+                    "Sem sinal - ultima nota", 120, 91);
+            } else {
+                M5Cardputer.Display.drawCenterString(
+                    "Aguardando som...", 120, 55);
+            }
         } else {
+            tunerFrequency = detectedFrequency;
             int cents = 0;
-            const char* note = noteName(tunerFrequency, cents);
+            int octave = 0;
+            const char* note = noteName(tunerFrequency, cents, octave);
+            tunerLastSignalAt = now;
+            char noteWithOctave[8];
+            snprintf(noteWithOctave, sizeof(noteWithOctave), "%s%d",
+                     note, octave);
+            if (tunerCurrentNote != noteWithOctave) {
+                tunerCurrentNote = noteWithOctave;
+                tunerStableInTuneCount = 0;
+                tunerSuccessAnnounced = false;
+            }
+            if (abs(cents) <= 5) {
+                if (tunerStableInTuneCount < 3) ++tunerStableInTuneCount;
+                if (tunerStableInTuneCount >= 3 && !tunerSuccessAnnounced) {
+                    ++tunerSuccessCount;
+                    tunerSuccessAnnounced = true;
+                }
+            } else {
+                tunerStableInTuneCount = 0;
+                if (abs(cents) > 8) tunerSuccessAnnounced = false;
+            }
+            tunerLastCents = cents;
             char line[32];
-            snprintf(line, sizeof(line), "%s  %.1f Hz", note, tunerFrequency);
+            snprintf(line, sizeof(line), "%s  %.1f Hz",
+                     tunerCurrentNote.c_str(), tunerFrequency);
             M5Cardputer.Display.setTextSize(2);
             M5Cardputer.Display.drawCenterString(line, 120, 38);
             snprintf(line, sizeof(line), "%+d cents", cents);
@@ -237,6 +337,205 @@ inline void tunerUpdate(uint32_t now) {
         }
         footer("`: sair");
     }
+}
+
+inline void drawNoiseMonitor(uint16_t rms, bool micReady) {
+    frame("MONITOR DE RUIDO");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    if (!micReady) {
+        M5Cardputer.Display.drawCenterString("Microfone indisponivel", 120, 52);
+        footer("`: voltar");
+        return;
+    }
+    const uint8_t level = static_cast<uint8_t>(min(100UL,
+        static_cast<unsigned long>(rms) * 100UL / 2400UL));
+    char line[32];
+    snprintf(line, sizeof(line), "Nivel relativo: %u%%", level);
+    M5Cardputer.Display.drawCenterString(line, 120, 42);
+    M5Cardputer.Display.drawRect(25, 66, 190, 14, DARKGREY);
+    M5Cardputer.Display.fillRect(27, 68, (186 * level) / 100, 10,
+                                level > 75 ? RED : level > 45 ? YELLOW : GREEN);
+    snprintf(line, sizeof(line), "RMS %u  (nao e dB)", rms);
+    M5Cardputer.Display.setTextColor(CYAN, BLACK);
+    M5Cardputer.Display.drawCenterString(line, 120, 91);
+    footer("Amostra ao vivo  `: voltar");
+}
+
+inline void drawNetworkDiagnostic(bool wifiConnected, const String& ssid,
+                                  int rssi, const String& ip,
+                                  const String& gateway,
+                                  bool internetKnown, bool internetOnline,
+                                  const String& weatherStatus,
+                                  const String& calendarStatus) {
+    frame("DIAGNOSTICO DE REDE");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    String line = wifiConnected ? "Wi-Fi: " + ssid : "Wi-Fi: desconectado";
+    if (line.length() > 32) line = line.substring(0, 29) + "...";
+    M5Cardputer.Display.drawString(line, 12, 29);
+    if (wifiConnected) {
+        char signal[24];
+        snprintf(signal, sizeof(signal), "Sinal: %d dBm", rssi);
+        M5Cardputer.Display.drawString(signal, 12, 45);
+        M5Cardputer.Display.drawString("IP: " + ip, 12, 61);
+        M5Cardputer.Display.drawString("Gateway: " + gateway, 12, 77);
+    } else {
+        M5Cardputer.Display.drawString("IP: --", 12, 61);
+        M5Cardputer.Display.drawString("Gateway: --", 12, 77);
+    }
+    M5Cardputer.Display.setTextColor(internetKnown
+        ? (internetOnline ? GREEN : RED) : YELLOW, BLACK);
+    M5Cardputer.Display.drawString("Internet: " + String(!internetKnown
+        ? "aguardando verificacao" : internetOnline ? "disponivel" : "sem resposta"), 12, 93);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    String services = "Clima " + weatherStatus + " | Agenda " + calendarStatus;
+    if (services.length() > 36) services = services.substring(0, 33) + "...";
+    M5Cardputer.Display.drawString(services, 12, 106);
+    footer("R: atualizar  `: voltar");
+}
+
+inline void loadTasks(Preferences& prefs) {
+    taskCount = 0;
+    for (uint8_t i = 0; i < 5; ++i) {
+        const String titleKey = "todo" + String(i);
+        const String doneKey = "todod" + String(i);
+        taskTitles[i] = prefs.getString(titleKey.c_str(), "");
+        taskDone[i] = prefs.getBool(doneKey.c_str(), false);
+        if (taskTitles[i].length()) taskCount = i + 1;
+    }
+    taskSelected = taskCount ? min(taskSelected, static_cast<uint8_t>(taskCount - 1)) : 0;
+    taskEditing = false;
+    taskDraft = "";
+}
+
+inline void saveTasks(Preferences& prefs) {
+    for (uint8_t i = 0; i < 5; ++i) {
+        const String titleKey = "todo" + String(i);
+        const String doneKey = "todod" + String(i);
+        prefs.putString(titleKey.c_str(), taskTitles[i]);
+        prefs.putBool(doneKey.c_str(), taskDone[i]);
+    }
+}
+
+template <typename Keys>
+inline void drawTasks(const Keys& keys) {
+    frame("LISTA DE TAREFAS");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    if (taskEditing) {
+        M5Cardputer.Display.drawString("Nova tarefa:", 14, 34);
+        String visible = taskDraft.length() > 29
+            ? taskDraft.substring(taskDraft.length() - 29) : taskDraft;
+        M5Cardputer.Display.setTextColor(CYAN, BLACK);
+        M5Cardputer.Display.drawString(visible + "_", 14, 55);
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawString("Digite e pressione ENTER", 14, 83);
+        footer("DEL: apagar  `: cancelar");
+        return;
+    }
+    if (!taskCount) {
+        M5Cardputer.Display.drawCenterString("Nenhuma tarefa", 120, 42);
+    }
+    for (uint8_t i = 0; i < taskCount && i < 5; ++i) {
+        const int y = 31 + i * 15;
+        if (i == taskSelected) M5Cardputer.Display.drawRoundRect(9, y - 2, 221, 14, 3, YELLOW);
+        M5Cardputer.Display.setTextColor(taskDone[i] ? DARKGREY : WHITE, BLACK);
+        String title = (taskDone[i] ? "[x] " : "[ ] ") + taskTitles[i];
+        if (title.length() > 33) title = title.substring(0, 30) + "...";
+        M5Cardputer.Display.drawString(title, 15, y);
+    }
+    footer(";/.: mover ENTER: feito A: nova R: apagar");
+}
+
+inline bool tasksEditing() { return taskEditing; }
+
+template <typename Keys>
+inline void handleTaskKeys(const Keys& keys, bool up, bool down,
+                           bool escape, Preferences& prefs) {
+    if (taskEditing) {
+        if (escape) { taskEditing = false; taskDraft = ""; return; }
+        if (keys.del && taskDraft.length()) {
+            taskDraft.remove(taskDraft.length() - 1);
+        }
+        if (keys.enter) {
+            if (taskDraft.length() && taskCount < 5) {
+                taskTitles[taskCount] = taskDraft;
+                taskDone[taskCount] = false;
+                taskSelected = taskCount++;
+                saveTasks(prefs);
+            }
+            taskEditing = false;
+            taskDraft = "";
+            return;
+        }
+        for (char c : keys.word) {
+            if (c >= 32 && c <= 126 && taskDraft.length() < 26) taskDraft += c;
+        }
+        return;
+    }
+    if (up && taskCount) taskSelected = taskSelected ? taskSelected - 1 : taskCount - 1;
+    else if (down && taskCount) taskSelected = (taskSelected + 1) % taskCount;
+    else if (keys.enter && taskCount) {
+        taskDone[taskSelected] = !taskDone[taskSelected];
+        saveTasks(prefs);
+    } else {
+        bool add = false, remove = false;
+        for (char c : keys.word) {
+            if (c == 'a' || c == 'A') add = true;
+            if (c == 'r' || c == 'R') remove = true;
+        }
+        if (add && taskCount < 5) { taskEditing = true; taskDraft = ""; }
+        else if (remove && taskCount) {
+            for (uint8_t i = taskSelected; i + 1 < taskCount; ++i) {
+                taskTitles[i] = taskTitles[i + 1]; taskDone[i] = taskDone[i + 1];
+            }
+            taskTitles[--taskCount] = ""; taskDone[taskCount] = false;
+            if (taskCount && taskSelected >= taskCount) taskSelected = taskCount - 1;
+            saveTasks(prefs);
+        }
+    }
+}
+
+inline bool scanBle() {
+    if (!bleInitialized) {
+        NimBLEDevice::init("");
+        bleInitialized = true;
+    }
+    NimBLEScan* scan = NimBLEDevice::getScan();
+    if (!scan) return false;
+    scan->setActiveScan(true);
+    scan->setActiveScan(false);
+    scan->setInterval(100);
+    scan->setWindow(40);
+    scan->setMaxResults(12);
+    bleResults = scan->start(3, false);
+    bleScanComplete = true;
+    bleSelected = 0;
+    return true;
+}
+
+inline void drawBleScanner() {
+    frame("SCANNER BLE");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    if (!bleScanComplete) {
+        M5Cardputer.Display.drawCenterString("Pressione R para buscar", 120, 48);
+    } else if (bleResults.getCount() == 0) {
+        M5Cardputer.Display.drawCenterString("Nenhum dispositivo", 120, 48);
+    } else {
+        const int count = bleResults.getCount();
+        if (bleSelected >= count) bleSelected = count - 1;
+        uint8_t first = bleSelected > 4 ? bleSelected - 4 : 0;
+        for (uint8_t row = 0; row < 5 && first + row < count; ++row) {
+            NimBLEAdvertisedDevice dev = bleResults.getDevice(first + row);
+            String name = dev.getName().c_str();
+            if (!name.length()) name = dev.getAddress().toString().c_str();
+            if (name.length() > 23) name = name.substring(0, 20) + "...";
+            char line[40];
+            snprintf(line, sizeof(line), "%s%s  %d dBm",
+                     first + row == bleSelected ? "> " : "  ", name.c_str(), dev.getRSSI());
+            M5Cardputer.Display.setTextColor(first + row == bleSelected ? CYAN : WHITE, BLACK);
+            M5Cardputer.Display.drawString(line, 12, 29 + row * 15);
+        }
+    }
+    footer("R: buscar  ;/.: mover  `: voltar");
 }
 
 }  // namespace NativeApps

@@ -23,11 +23,14 @@ function doGet(e) {
         time: event.isAllDayEvent()
           ? 'Dia todo'
           : Utilities.formatDate(event.getStartTime(), calendar.getTimeZone(), 'HH:mm'),
+        endTime: event.isAllDayEvent()
+          ? 'Dia todo'
+          : Utilities.formatDate(event.getEndTime(), calendar.getTimeZone(), 'HH:mm'),
         allDay: event.isAllDayEvent()
       };
     });
 
-  return json_({ ok: true, version: 2, events: events });
+  return json_({ ok: true, version: 3, events: events });
 }
 
 // Execute uma vez no editor para conceder ao script acesso de leitura à agenda.
