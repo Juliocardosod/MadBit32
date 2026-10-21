@@ -5,7 +5,6 @@ enum BatteryAgeStage {
     BATTERY_AGE_UNKNOWN = -1,
     BATTERY_AGE_YOUNG = 0,
     BATTERY_AGE_AGING,
-    BATTERY_AGE_OLD,
     BATTERY_AGE_SKELETON
 };
 
@@ -15,13 +14,10 @@ public:
         if (percent < 0 || percent > 100) {
             return BATTERY_AGE_UNKNOWN;
         }
-        if (percent <= 10) {
+        if (percent < 20) {
             return BATTERY_AGE_SKELETON;
         }
-        if (percent <= 20) {
-            return BATTERY_AGE_OLD;
-        }
-        if (percent <= 30) {
+        if (percent <= 50) {
             return BATTERY_AGE_AGING;
         }
         return BATTERY_AGE_YOUNG;

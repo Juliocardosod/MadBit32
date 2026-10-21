@@ -23,7 +23,9 @@ class WeatherDisplay {
 public:
     WeatherDisplay() : temperatureC_(NAN), lastAttempt_(0), attempted_(false),
                        icon_(WEATHER_ICON_UNKNOWN), isDay_(true),
-                       coordinatesReady_(false), latitude_(0), longitude_(0) {}
+                       coordinatesReady_(false), latitude_(0), longitude_(0),
+                       internetStatusKnown_(false), internetReachable_(false),
+                       internetCheckAt_(0) {}
 
     bool update(const String& city, bool connected, uint32_t now) {
         if (city != city_) {
@@ -60,6 +62,10 @@ public:
     int temperature() const { return static_cast<int>(lroundf(temperatureC_)); }
     WeatherIcon icon() const { return icon_; }
     bool isDay() const { return isDay_; }
+    bool internetStatusKnown() const { return internetStatusKnown_; }
+    bool internetReachable() const { return internetReachable_; }
+    uint32_t internetCheckAt() const { return internetCheckAt_; }
+    void refreshAfterReconnect() { attempted_ = false; }
     String statusText(bool connected) const {
         if (!connected) return "Wi-Fi desconectado";
         if (hasTemperature()) return "Atualizado";
@@ -77,6 +83,15 @@ private:
     float latitude_;
     float longitude_;
     String lastError_;
+    bool internetStatusKnown_;
+    bool internetReachable_;
+    uint32_t internetCheckAt_;
+
+    void recordInternetCheck(bool reachable) {
+        internetStatusKnown_ = true;
+        internetReachable_ = reachable;
+        internetCheckAt_ = millis();
+    }
 
     static String encode(const String& value) {
         String result;
@@ -110,6 +125,7 @@ private:
             return false;
         }
         const int code = http.GET();
+        recordInternetCheck(code > 0);
         bool ok = false;
         if (code == HTTP_CODE_OK) {
             const String payload = http.getString();

@@ -6,7 +6,7 @@
 // Configure a integracao da Agenda neste arquivo.
 // Cole aqui a URL /exec do Web App e o mesmo valor de CALENDAR_DEVICE_KEY
 // definido nas Script properties do Google Apps Script.
-static const char GOOGLE_CALENDAR_ENDPOINT[] = "https://script.google.com/macros/s/AKfycbyozXEqjuZkH1V95favP7ae8myYzDsE7JmueMNV0A1T2F5e2oRcLkv5PSjHXNI4POtM/exec";
+static const char GOOGLE_CALENDAR_ENDPOINT[] = "[CREDENTIAL REMOVED]";
 static const char GOOGLE_CALENDAR_KEY[] = "[CREDENTIAL REMOVED]";
 
 // Ativa por padrao; o menu pode desativar. Intervalo: 1 a 60 min.
