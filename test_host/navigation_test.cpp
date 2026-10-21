@@ -28,11 +28,21 @@ int main() {
 
     nav.proximaOpcaoMenu();
     assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_EVENTOS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.opcaoAnteriorMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_CONFIGURACOES);
+    nav.abrirSubtela(TELA_CONFIG_APPS);
     assert(nav.getEstado() == TELA_CONFIG_APPS);
     nav.abrirSubtela(TELA_AGENDA);
     assert(nav.getEstado() == TELA_AGENDA);
     assert(nav.voltar());
     assert(nav.getEstado() == TELA_CONFIG_APPS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_CONFIGURACOES);
     assert(nav.voltar());
     assert(nav.getEstado() == TELA_MENU);
 
@@ -57,6 +67,20 @@ int main() {
     nav.proximaOpcaoMenu();
     assert(nav.entrarNaOpcaoMenu());
     assert(nav.getEstado() == TELA_AFINADOR);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    for (int i = 0; i < 4; ++i) nav.proximaOpcaoMenu();
+    assert(nav.getOpcaoSelecionada() == 9);
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_BLE);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.getOpcaoSelecionada() == 10);
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_BLE_KEYBOARD);
     assert(nav.voltar());
     assert(nav.getEstado() == TELA_MENU);
 

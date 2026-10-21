@@ -13,6 +13,8 @@ enum BuddyArpeggio {
     ARPEGGIO_CHARGE_COMPLETE,
     ARPEGGIO_NOISE,
     ARPEGGIO_LOW_BATTERY,
+    ARPEGGIO_XP,
+    ARPEGGIO_LEVEL_UP,
     ARPEGGIO_ROCK_RIFF
 };
 
@@ -69,6 +71,10 @@ private:
             "MadBitNoise:d=8,o=4,b=140:b4,d5,f5";             // B dim.
         static const char lowBattery[] =
             "MadBitLow:d=8,o=4,b=95:b4,f5,b4";                // B-F: tritono
+        static const char xp[] =
+            "MadBitXP:d=16,o=5,b=180:e6,g6";
+        static const char levelUp[] =
+            "MadBitLevel:d=8,o=5,b=150:c6,e6,g6,c7";
         static const char rockRiff[] =
             "MadBitRiff:d=8,o=5,b=150:e5,g5,b5";
 
@@ -78,6 +84,8 @@ private:
             case ARPEGGIO_CHARGE_COMPLETE: return complete;
             case ARPEGGIO_NOISE: return noise;
             case ARPEGGIO_LOW_BATTERY: return lowBattery;
+            case ARPEGGIO_XP: return xp;
+            case ARPEGGIO_LEVEL_UP: return levelUp;
             case ARPEGGIO_ROCK_RIFF: return rockRiff;
             default: return nullptr;
         }

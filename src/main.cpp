@@ -5,7 +5,10 @@
 #include "KeyboardControls.h"
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
+#include "personality/BuddyProgress.h"
 #include "personality/ArpeggioPlayer.h"
+#include "BleKeyboard.h"
+#include "BleKeyboard.h"
 #include "personality/FaceSelector.h"
 #include "personality/PhraseSelector.h"
 #include "routines/AmbientNoiseRoutine.h"
@@ -41,6 +44,8 @@ uint32_t proximaAlternanciaAgenda = 0;
 uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
 ArpeggioPlayer arpejador;
+BleKeyboard bleKeyboard;
+bool bleKeyboardStartFailed = false;
 bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
 bool somInicialTocado = false;
@@ -55,6 +60,18 @@ FaceReaction reacaoAtual = FACE_IRONIA;
 uint8_t variacaoAtual = 0;
 uint8_t categoriaConfiguracoesSelecionada = 0;
 uint8_t categoriaAppsSelecionada = 0;
+String avisoBuddyTitulo;
+String avisoBuddyDetalhe;
+uint16_t avisoBuddyCor = CYAN;
+uint32_t avisoBuddyAte = 0;
+uint32_t duracaoAvisoBuddy = 3500UL;
+bool avisoBuddyPendente = false;
+bool progressoBuddySujo = false;
+uint32_t ultimaGravacaoProgressoBuddy = 0;
+bool somProgressoPendente = false;
+BuddyArpeggio somProgressoEmFila = ARPEGGIO_XP;
+uint32_t ultimoAvisoClimaEm[PHRASE_GROUP_COUNT] = {};
+bool avisoClimaJaMostrado[PHRASE_GROUP_COUNT] = {};
 const char* mensagemAtual = "Motor ligado. Juizo opcional.";
 bool bateriaInicializada = false;
 bool bateriaCarregando = false;
@@ -74,6 +91,7 @@ uint32_t carinhoPressionadoEm = 0;
 uint32_t carinhoAte = 0;
 PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
 Preferences memoriaBuddy;
+BuddyProgress progressoBuddy;
 uint32_t pomodorosSalvos = 0;
 uint32_t afinacoesConfirmadasVistas = 0;
 uint16_t diasAgendaSalvos = 0;
@@ -101,6 +119,22 @@ const int HOME_BUDDY_Y = 4;
 
 void renderizarTela();
 
+void mostrarAvisoBuddy(const String& titulo, const String& detalhe,
+                       uint16_t cor, uint32_t duracao = 3500UL) {
+    avisoBuddyTitulo = titulo;
+    avisoBuddyDetalhe = detalhe;
+    avisoBuddyCor = cor;
+    duracaoAvisoBuddy = duracao;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+        avisoBuddyPendente = false;
+        avisoBuddyAte = millis() + duracaoAvisoBuddy;
+        renderizarTela();
+    } else {
+        avisoBuddyPendente = true;
+        avisoBuddyAte = 0;
+    }
+}
+
 bool solicitarArpejo(BuddyArpeggio som, uint32_t agora) {
     (void)agora;
     if (stateMachine.getEstado() == TELA_AFINADOR ||
@@ -120,6 +154,85 @@ bool solicitarArpejo(BuddyArpeggio som, uint32_t agora) {
     return tocou;
 }
 
+void concederXp(BuddyAction acao, uint32_t agora) {
+    BuddyReward recompensa;
+    if (!progressoBuddy.award(acao, agora, recompensa)) return;
+
+    progressoBuddySujo = true;
+    mostrarAvisoBuddy(recompensa.leveledUp ? "+LV" : "+XP",
+                      recompensa.leveledUp
+                          ? String("LV ") + recompensa.level
+                          : String("+") + recompensa.xpGained + " XP",
+                      recompensa.leveledUp ? YELLOW : CYAN);
+    const BuddyArpeggio som = recompensa.leveledUp
+        ? ARPEGGIO_LEVEL_UP : ARPEGGIO_XP;
+    if (!solicitarArpejo(som, agora) &&
+        stateMachine.getEstado() == TELA_AFINADOR) {
+        somProgressoEmFila = som;
+        somProgressoPendente = true;
+    }
+    if (recompensa.leveledUp) {
+        memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
+        memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
+        progressoBuddySujo = false;
+        ultimaGravacaoProgressoBuddy = agora;
+    }
+}
+
+void atualizarAvisoEProgressoBuddy(uint32_t agora) {
+    if (stateMachine.getEstado() == TELA_PRINCIPAL && avisoBuddyPendente) {
+        avisoBuddyPendente = false;
+        avisoBuddyAte = agora + duracaoAvisoBuddy;
+        renderizarTela();
+    } else if (avisoBuddyAte &&
+               static_cast<int32_t>(agora - avisoBuddyAte) >= 0) {
+        avisoBuddyAte = 0;
+        avisoBuddyTitulo = "";
+        avisoBuddyDetalhe = "";
+        if (stateMachine.getEstado() == TELA_PRINCIPAL) renderizarTela();
+    }
+
+    if (progressoBuddySujo &&
+        agora - ultimaGravacaoProgressoBuddy >= 30000UL) {
+        memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
+        memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
+        progressoBuddySujo = false;
+        ultimaGravacaoProgressoBuddy = agora;
+    }
+
+    if (somProgressoPendente &&
+        stateMachine.getEstado() != TELA_AFINADOR && !audioBloqueadoAposReset) {
+        somProgressoPendente = false;
+        solicitarArpejo(somProgressoEmFila, agora);
+    }
+}
+
+bool avisarClima(PhraseGroup grupo, int temperatura) {
+    const uint8_t indice = static_cast<uint8_t>(grupo);
+    if (indice >= PHRASE_GROUP_COUNT) return false;
+    const uint32_t agora = millis();
+    if (avisoClimaJaMostrado[indice] &&
+        agora - ultimoAvisoClimaEm[indice] < 45UL * 60UL * 1000UL) {
+        return false;
+    }
+    avisoClimaJaMostrado[indice] = true;
+    ultimoAvisoClimaEm[indice] = agora;
+
+    const char* titulo = "CLIMA";
+    uint16_t cor = CYAN;
+    switch (grupo) {
+        case PHRASES_WEATHER_COLD: titulo = "FRIO"; cor = CYAN; break;
+        case PHRASES_WEATHER_HOT: titulo = "CALOR"; cor = RED; break;
+        case PHRASES_WEATHER_SUN: titulo = "SOL"; cor = YELLOW; break;
+        case PHRASES_WEATHER_CLOUD: titulo = "NUVEM"; cor = LIGHTGREY; break;
+        case PHRASES_WEATHER_RAIN: titulo = "CHUVA"; cor = CYAN; break;
+        case PHRASES_WEATHER_STORM: titulo = "RAIOS"; cor = YELLOW; break;
+        default: break;
+    }
+    mostrarAvisoBuddy(titulo, String(temperatura) + "C", cor, 5000UL);
+    return true;
+}
+
 void cancelarArpejoParaAfinador() {
     // A reprodução é síncrona e termina antes que o teclado seja processado.
 }
@@ -127,7 +240,6 @@ void cancelarArpejoParaAfinador() {
 const char* const opcoesMenu[] = {
     "Status e diagnostico",
     "Configuracoes",
-    "Aplicativos",
     "Eventos de hoje",
     "Pomodoro Brutal",
     "Oraculo do Rock",
@@ -135,7 +247,8 @@ const char* const opcoesMenu[] = {
     "Monitor de ruido",
     "Diagnostico de rede",
     "Lista de tarefas",
-    "Scanner BLE"
+    "Scanner BLE",
+    "Teclado BLE"
 };
 static_assert(sizeof(opcoesMenu) / sizeof(opcoesMenu[0]) ==
                   StateMachine::NUM_OPCOES_MENU,
@@ -251,6 +364,7 @@ void atualizarProgressoPomodoro() {
 
     pomodorosSalvos = concluidos;
     memoriaBuddy.putUInt("pomodoros", pomodorosSalvos);
+    concederXp(BUDDY_ACTION_POMODORO, millis());
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         escolherReacao(FACE_MUSICA, PHRASES_POMODORO);
         renderizarTela();
@@ -262,6 +376,7 @@ void atualizarProgressoPomodoro() {
 void atualizarProgressoAfinador() {
     if (NativeApps::tunerSuccessCount == afinacoesConfirmadasVistas) return;
     afinacoesConfirmadasVistas = NativeApps::tunerSuccessCount;
+    concederXp(BUDDY_ACTION_TUNER, millis());
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
         renderizarTela();
@@ -312,6 +427,7 @@ void processarCarinho(uint32_t agora) {
         carinhoEmCurso = true;
         carinhoPressionadoEm = agora;
         ultimaInteracaoUsuario = agora;
+        concederXp(BUDDY_ACTION_AFFECTION, agora);
         carinhoAte = agora + 4000UL;
         grupoAntesCarinho = grupoFrasesAtual;
         mostrarFala(PHRASES_AFFECTION);
@@ -325,6 +441,7 @@ void processarCarinho(uint32_t agora) {
         carinhoEmCurso = false;
         carinhoAte = agora + 4000UL;
         ultimaInteracaoUsuario = agora;
+        concederXp(BUDDY_ACTION_AFFECTION, agora);
         mostrarFala(PHRASES_AFFECTION);
         renderizarTela();
     }
@@ -400,6 +517,7 @@ void avisarProximoEvento(uint32_t agoraMs) {
     ultimoEventoLembrado = chave;
     mensagemLembreteAgenda = String("Em ate ") + marcoTexto + " min: " +
                              evento->title;
+    mostrarAvisoBuddy("AGENDA", marcoTexto + " MIN", YELLOW, 5000UL);
     mensagemAtual = mensagemLembreteAgenda.c_str();
     falaVisivel = true;
     sumirFalaEm = agoraMs + 8000UL;
@@ -423,6 +541,7 @@ void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
         falhasInternetConsecutivas = 0;
         if (internetDisponibilidadeConhecida && !internetEstaDisponivel) {
             internetEstaDisponivel = true;
+            mostrarAvisoBuddy("REDE", "ONLINE", GREEN);
             if (stateMachine.getEstado() == TELA_PRINCIPAL) {
                 escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_UP);
                 renderizarTela();
@@ -444,6 +563,7 @@ void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
 
     internetEstaDisponivel = false;
     internetDisponibilidadeConhecida = true;
+    mostrarAvisoBuddy("REDE", "OFFLINE", RED);
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
         renderizarTela();
@@ -642,6 +762,33 @@ void desenharRostoCarinho() {
     }
 }
 
+void desenharAvisoBuddy() {
+    if (!avisoBuddyAte ||
+        static_cast<int32_t>(millis() - avisoBuddyAte) >= 0 ||
+        !avisoBuddyTitulo.length()) {
+        return;
+    }
+    M5Cardputer.Display.drawRoundRect(192, 68, 46, 31, 3, avisoBuddyCor);
+    M5Cardputer.Display.setTextColor(avisoBuddyCor, BLACK);
+    M5Cardputer.Display.drawCenterString(avisoBuddyTitulo, 215, 72);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawCenterString(avisoBuddyDetalhe, 215, 85);
+}
+
+void desenharProgressoBuddy() {
+    char nivel[8];
+    snprintf(nivel, sizeof(nivel), "LV %u", progressoBuddy.level());
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawCenterString(nivel, 216, 46);
+    M5Cardputer.Display.drawRect(198, 60, 36, 5, DARKGREY);
+    const uint16_t total = progressoBuddy.xpRequiredForNextLevel();
+    if (total) {
+        const int preenchido =
+            static_cast<int>(progressoBuddy.xp()) * 34 / total;
+        M5Cardputer.Display.fillRect(199, 61, preenchido, 3, CYAN);
+    }
+}
+
 void renderizarInicio() {
     M5Cardputer.Display.fillScreen(BLACK);
     M5Cardputer.Display.setTextSize(1);
@@ -672,6 +819,8 @@ void renderizarInicio() {
     const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
     desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, GREEN);
     if (carinhoAtivo) desenharRostoCarinho();
+    desenharProgressoBuddy();
+    desenharAvisoBuddy();
     desenharFraseInicio();
 }
 
@@ -920,6 +1069,11 @@ void renderizarTela() {
         case TELA_BLE:
             NativeApps::drawBleScanner();
             break;
+        case TELA_BLE_KEYBOARD:
+            NativeApps::drawBleKeyboard(bleKeyboard.active(),
+                                        bleKeyboard.connected(),
+                                        bleKeyboardStartFailed);
+            break;
     }
 }
 
@@ -949,6 +1103,7 @@ void processarRotinas() {
                  agora - ultimoArpejoDeRuido >= 90000UL) &&
                 solicitarArpejo(ARPEGGIO_NOISE, agora)) {
                 ultimoArpejoDeRuido = agora;
+                mostrarAvisoBuddy("RUIDO", "ALTO", YELLOW);
             }
             if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
                 mostrarFala(PHRASES_NOISE);
@@ -1044,14 +1199,17 @@ void atualizarIdadePelaBateria() {
         // rearma depois que a bateria passar de 17%.
         bateriaBaixaNotificada =
             solicitarArpejo(ARPEGGIO_LOW_BATTERY, agora);
+        mostrarAvisoBuddy("BATERIA", String(nivelBateria) + "%", RED, 5000UL);
     }
     if (bateriaChegouCompleta) {
         if (!cargaCompletaNotificada) {
             solicitarArpejo(ARPEGGIO_CHARGE_COMPLETE, agora);
+            mostrarAvisoBuddy("BATERIA", "100% OK", GREEN, 5000UL);
             cargaCompletaNotificada = true;
         }
     } else if (cargaAnterior != bateriaCarregando && bateriaCarregando) {
         solicitarArpejo(ARPEGGIO_CHARGING, agora);
+        mostrarAvisoBuddy("BATERIA", "CARGA", GREEN, 5000UL);
     }
 
     const BatteryAgeStage novaIdade = BatteryAge::fromPercent(nivelBateria);
@@ -1066,6 +1224,8 @@ void atualizarIdadePelaBateria() {
         idadeBateriaAtual = novaIdade;
         bateriaInicializada = true;
         if (novaIdade >= BATTERY_AGE_AGING) {
+            mostrarAvisoBuddy("BATERIA", novaIdade == BATTERY_AGE_SKELETON
+                ? "CRITICA" : "MADURA", YELLOW, 5000UL);
             mostrarFala(novaIdade == BATTERY_AGE_SKELETON
                             ? PHRASES_SKELETON
                             : PHRASES_BATTERY);
@@ -1086,16 +1246,20 @@ void atualizarIdadePelaBateria() {
     const BatteryAgeStage idadeAnterior = idadeBateriaAtual;
     idadeBateriaAtual = novaIdade;
     if (novaIdade == BATTERY_AGE_SKELETON) {
+        mostrarAvisoBuddy("BATERIA", "CRITICA", RED, 5000UL);
         mostrarFala(PHRASES_SKELETON);
         if (stateMachine.getEstado() != TELA_PRINCIPAL) {
             reacaoAppPendente = true;
             grupoReacaoAppPendente = PHRASES_SKELETON;
         }
     } else if (idadeAnterior == BATTERY_AGE_SKELETON) {
+        mostrarAvisoBuddy("BATERIA", "JOVEM", GREEN, 5000UL);
         mostrarFala(PHRASES_IRONY);
     } else {
         escolherFace(FACE_CURIOSO);
         reacaoAmbienteAtual = FACE_CURIOSO;
+        mostrarAvisoBuddy("BATERIA", novaIdade == BATTERY_AGE_YOUNG
+            ? "JOVEM" : "MADURA", YELLOW, 5000UL);
         mostrarFala(PHRASES_BATTERY);
     }
     if (stateMachine.getEstado() != TELA_PRINCIPAL &&
@@ -1125,6 +1289,12 @@ void setup() {
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
+    progressoBuddy.restore(memoriaBuddy.getUChar("buddy_level", 1),
+                           memoriaBuddy.getUShort("buddy_xp", 0));
+    ultimaGravacaoProgressoBuddy = millis();
+    progressoBuddy.restore(memoriaBuddy.getUChar("buddy_level", 1),
+                           memoriaBuddy.getUShort("buddy_xp", 0));
+    ultimaGravacaoProgressoBuddy = millis();
     audioBloqueadoAposReset = audioInterrompidoPorReset;
     audioInterrompidoPorReset = false;
     somInicialTocado = audioBloqueadoAposReset;
@@ -1149,6 +1319,7 @@ void setup() {
 
     M5Cardputer.Display.setRotation(1);
     M5Cardputer.Display.setBrightness(systemSettings.brightness());
+    atualizarAvisoEProgressoBuddy(millis());
     M5Cardputer.Display.fillScreen(BLACK);
 
     M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
@@ -1173,6 +1344,29 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();
+    const Keyboard_Class::KeysState& teclasBle =
+        M5Cardputer.Keyboard.keysState();
+    if (stateMachine.getEstado() == TELA_BLE_KEYBOARD &&
+        bleKeyboard.active()) {
+        const bool toggleKeyboard = teclasBle.fn &&
+            KeyboardControls::character(teclasBle, 'r');
+        const bool leaveKeyboard = KeyboardControls::escape(teclasBle, 0);
+        const bool conectadoAntes = bleKeyboard.connected();
+        if (!toggleKeyboard && !leaveKeyboard) {
+            bleKeyboard.update(teclasBle);
+        }
+        if (conectadoAntes != bleKeyboard.connected()) {
+            NativeApps::drawBleKeyboard(bleKeyboard.active(),
+                                        bleKeyboard.connected(),
+                                        bleKeyboardStartFailed);
+        }
+    } else if (bleKeyboard.active()) {
+        bleKeyboard.stop();
+    }
+    if (NativeApps::updateBleScan() &&
+        stateMachine.getEstado() == TELA_BLE) {
+        NativeApps::drawBleScanner();
+    }
     const uint32_t agoraAudio = millis();
     if (audioBloqueadoAposReset &&
         static_cast<int32_t>(agoraAudio - audioCooldownAte) >= 0) {
@@ -1186,6 +1380,10 @@ void loop() {
     }
     atualizarProgressoPomodoro();
     atualizarProgressoAfinador();
+    atualizarAvisoEProgressoBuddy(millis());
+    const EstadoTela telaAtualAudio = stateMachine.getEstado();
+    rotinaBarulhoAmbiente.setCaptureAllowed(
+        telaAtualAudio == TELA_PRINCIPAL || telaAtualAudio == TELA_RUIDO);
     processarRotinas();
     processarCarinho(millis());
     atualizarIdadePelaBateria();
@@ -1203,14 +1401,16 @@ void loop() {
         if (assinaturaClimaAnterior < 0 ||
             assinaturaClima != assinaturaClimaAnterior) {
             const PhraseGroup grupoClima = selecionarGrupoClimatico();
-            escolherFace(FACE_CURIOSO);
-            reacaoAmbienteAtual = FACE_CURIOSO;
-            grupoFrasesAtual = grupoClima;
-            if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-                mostrarFala(grupoClima);
-            } else {
-                reacaoAppPendente = true;
-                grupoReacaoAppPendente = grupoClima;
+            if (avisarClima(grupoClima, weatherDisplay.temperature())) {
+                escolherFace(FACE_CURIOSO);
+                reacaoAmbienteAtual = FACE_CURIOSO;
+                grupoFrasesAtual = grupoClima;
+                if (stateMachine.getEstado() == TELA_PRINCIPAL) {
+                    mostrarFala(grupoClima);
+                } else {
+                    reacaoAppPendente = true;
+                    grupoReacaoAppPendente = grupoClima;
+                }
             }
             climaMudouDeVerdade = true;
         }
@@ -1302,6 +1502,9 @@ void loop() {
             redesenhar = true;
         } else if (KeyboardControls::escape(teclas, 0) || keyEscape) {
             if (tela != TELA_PRINCIPAL) {
+                if (tela == TELA_BLE) NativeApps::stopBleScan();
+                if (tela == TELA_BLE_KEYBOARD) bleKeyboard.stop();
+                if (tela == TELA_AFINADOR) NativeApps::tunerEnd();
                 stateMachine.voltar();
                 if (stateMachine.getEstado() == TELA_PRINCIPAL) {
                     if (reacaoAppPendente) {
@@ -1327,8 +1530,10 @@ void loop() {
                 redesenhar = true;
             }
         } else if (tela == TELA_TAREFAS) {
-            NativeApps::handleTaskKeys(teclas, keyUp, keyDown, false,
-                                       memoriaBuddy);
+            if (NativeApps::handleTaskKeys(teclas, keyUp, keyDown, false,
+                                           memoriaBuddy)) {
+                concederXp(BUDDY_ACTION_TASK, millis());
+            }
             redesenhar = true;
         } else if (tela == TELA_REDE) {
             if (keyR || KeyboardControls::character(teclas, 'r')) {
@@ -1344,14 +1549,28 @@ void loop() {
                 M5Cardputer.Display.drawCenterString("Buscando por 3 segundos...", 120, 53);
                 NativeApps::scanBle();
                 redesenhar = true;
-            } else if ((keyUp || keyDown) && NativeApps::bleResults.getCount()) {
-                const int count = NativeApps::bleResults.getCount();
-                if (keyUp) NativeApps::bleSelected = NativeApps::bleSelected
-                    ? NativeApps::bleSelected - 1 : count - 1;
-                else NativeApps::bleSelected = (NativeApps::bleSelected + 1) % count;
-                redesenhar = true;
+            } else if ((keyUp || keyDown) && NativeApps::bleScanComplete &&
+                       !NativeApps::bleScanFailed) {
+                NimBLEScan* scan = NimBLEDevice::getScan();
+                const int count = scan ? scan->getResults().getCount() : 0;
+                if (count) {
+                    if (keyUp) NativeApps::bleSelected = NativeApps::bleSelected
+                        ? NativeApps::bleSelected - 1 : count - 1;
+                    else NativeApps::bleSelected =
+                        (NativeApps::bleSelected + 1) % count;
+                    redesenhar = true;
+                }
             }
+        } else if (tela == TELA_BLE_KEYBOARD && teclas.fn && keyR) {
+            if (bleKeyboard.active()) {
+                bleKeyboard.stop();
+                bleKeyboardStartFailed = false;
+            } else {
+                bleKeyboardStartFailed = !bleKeyboard.start();
+            }
+            redesenhar = true;
         } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
+            tela != TELA_BLE_KEYBOARD &&
             (teclas.tab || (tela != TELA_MENU &&
                             KeyboardControls::character(teclas, 's')))) {
             stateMachine.abrirStatus();
@@ -1381,6 +1600,7 @@ void loop() {
                         break;
                     case TELA_AFINADOR:
                         cancelarArpejoParaAfinador();
+                        rotinaBarulhoAmbiente.pauseForPlayback();
                         registrarReacaoApp(FACE_CURIOSO, PHRASES_MUSIC);
                         NativeApps::tunerBegin();
                         break;

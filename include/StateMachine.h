@@ -18,7 +18,8 @@ enum EstadoTela {
     TELA_RUIDO,
     TELA_REDE,
     TELA_TAREFAS,
-    TELA_BLE
+    TELA_BLE,
+    TELA_BLE_KEYBOARD
 };
 
 class StateMachine {
@@ -90,15 +91,15 @@ public:
         switch (opcaoMenuSelecionada) {
             case 0: estadoAtual = TELA_STATUS; break;
             case 1: estadoAtual = TELA_CONFIGURACOES; break;
-            case 2: estadoAtual = TELA_CONFIG_APPS; break;
-            case 3: estadoAtual = TELA_EVENTOS; break;
-            case 4: estadoAtual = TELA_POMODORO; break;
-            case 5: estadoAtual = TELA_ORACULO; break;
-            case 6: estadoAtual = TELA_AFINADOR; break;
-            case 7: estadoAtual = TELA_RUIDO; break;
-            case 8: estadoAtual = TELA_REDE; break;
-            case 9: estadoAtual = TELA_TAREFAS; break;
-            case 10: estadoAtual = TELA_BLE; break;
+            case 2: estadoAtual = TELA_EVENTOS; break;
+            case 3: estadoAtual = TELA_POMODORO; break;
+            case 4: estadoAtual = TELA_ORACULO; break;
+            case 5: estadoAtual = TELA_AFINADOR; break;
+            case 6: estadoAtual = TELA_RUIDO; break;
+            case 7: estadoAtual = TELA_REDE; break;
+            case 8: estadoAtual = TELA_TAREFAS; break;
+            case 9: estadoAtual = TELA_BLE; break;
+            case 10: estadoAtual = TELA_BLE_KEYBOARD; break;
             default: return false;
         }
         return true;
