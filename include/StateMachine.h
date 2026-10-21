@@ -6,6 +6,10 @@ enum EstadoTela {
     TELA_MENU,
     TELA_STATUS,
     TELA_CONFIGURACOES,
+    TELA_CONFIG_REDE,
+    TELA_CONFIG_SISTEMA,
+    TELA_CONFIG_APPS,
+    TELA_CONFIG_CLIMA,
     TELA_AGENDA,
     TELA_EVENTOS,
     TELA_POMODORO,
@@ -20,17 +24,20 @@ enum EstadoTela {
 class StateMachine {
 private:
     EstadoTela estadoAtual;
-    EstadoTela telaAnterior;
-    EstadoTela telaPaiMenu;
+    EstadoTela historico[6];
+    int historicoCount;
     int opcaoMenuSelecionada;
+
+    void empilharTelaAtual() {
+        if (historicoCount < 6) historico[historicoCount++] = estadoAtual;
+    }
 
 public:
     enum { NUM_OPCOES_MENU = 11 };
 
     StateMachine()
         : estadoAtual(TELA_PRINCIPAL),
-          telaAnterior(TELA_PRINCIPAL),
-          telaPaiMenu(TELA_PRINCIPAL),
+                    historicoCount(0),
           opcaoMenuSelecionada(0) {}
 
     EstadoTela getEstado() const {
@@ -39,16 +46,22 @@ public:
 
     void setEstado(EstadoTela novoEstado) {
         estadoAtual = novoEstado;
+        historicoCount = 0;
     }
 
     void abrirMenu() {
-        telaPaiMenu = estadoAtual;
+        empilharTelaAtual();
         estadoAtual = TELA_MENU;
     }
 
     void abrirStatus() {
-        telaAnterior = estadoAtual;
+        empilharTelaAtual();
         estadoAtual = TELA_STATUS;
+    }
+
+    void abrirSubtela(EstadoTela novaTela) {
+        empilharTelaAtual();
+        estadoAtual = novaTela;
     }
 
     void proximaOpcaoMenu(int maxOpcoes = NUM_OPCOES_MENU) {
@@ -73,11 +86,11 @@ public:
             return false;
         }
 
-        telaAnterior = TELA_MENU;
+        empilharTelaAtual();
         switch (opcaoMenuSelecionada) {
             case 0: estadoAtual = TELA_STATUS; break;
             case 1: estadoAtual = TELA_CONFIGURACOES; break;
-            case 2: estadoAtual = TELA_AGENDA; break;
+            case 2: estadoAtual = TELA_CONFIG_APPS; break;
             case 3: estadoAtual = TELA_EVENTOS; break;
             case 4: estadoAtual = TELA_POMODORO; break;
             case 5: estadoAtual = TELA_ORACULO; break;
@@ -95,7 +108,11 @@ public:
         if (estadoAtual == TELA_PRINCIPAL) {
             return false;
         }
-        estadoAtual = estadoAtual == TELA_MENU ? telaPaiMenu : telaAnterior;
+        if (historicoCount > 0) {
+            estadoAtual = historico[--historicoCount];
+        } else {
+            estadoAtual = TELA_PRINCIPAL;
+        }
         return true;
     }
 };

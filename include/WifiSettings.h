@@ -9,7 +9,7 @@
 class WifiSettings {
 public:
     WifiSettings()
-        : selected_(0), notificationVolume_(55), editing_(false), networkPicker_(false),
+        : selected_(0), networkPicker_(false),
           passwordPrompt_(false), connecting_(false), scanning_(false), scanFailed_(false),
           selectedNetwork_(0), networkCount_(0), connectionStarted_(0),
           lastConnectionDraw_(0), noticeUntil_(0) {}
@@ -18,23 +18,13 @@ public:
         preferences_.begin("madbit", false);
         ssid_ = preferences_.getString("wifi_ssid", "");
         password_ = preferences_.getString("wifi_pass", "");
-        city_ = preferences_.getString("weather_city", "São Paulo, SP");
-        notificationVolume_ = preferences_.getUChar("notify_vol", 55);
-        if (notificationVolume_ > 100) {
-            notificationVolume_ = 55;
-            preferences_.putUChar("notify_vol", notificationVolume_);
-        }
-        if (!city_.length()) {
-            city_ = "São Paulo, SP";
-            preferences_.putString("weather_city", city_);
-        }
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(true);
         // WiFi.begin inicia a conexao de forma assincrona; o loop continua livre.
         if (ssid_.length()) WiFi.begin(ssid_.c_str(), password_.c_str());
     }
 
-    void draw(uint8_t brightness) const {
+    void draw() const {
         M5Cardputer.Display.fillScreen(BLACK);
         M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
         M5Cardputer.Display.setTextSize(1);
@@ -124,69 +114,37 @@ public:
             status = connectionNotice_;
         }
         drawRow(2, "Status: " + status);
-        drawRow(3, "Cidade: " + city_);
-        char line[32];
-        snprintf(line, sizeof(line), "Brilho: %u/255", brightness);
-        drawRow(4, line);
-        snprintf(line, sizeof(line), "Volume notificacoes: %u%%",
-             notificationVolume_);
-        drawRow(5, line);
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawString(";/.: mover  ,/: volume  ENTER", 12, 117);
+        M5Cardputer.Display.drawString(";/.: mover ENTER  `: voltar", 12, 117);
     }
 
-    bool handle(const Keyboard_Class::KeysState& keys, uint8_t& brightness,
-                bool keyUp, bool keyDown, bool keyLeft, bool keyRight) {
+    bool handle(const Keyboard_Class::KeysState& keys,
+                bool keyUp, bool keyDown) {
         if (scanning_) {
             return false;
         }
         if (connecting_) return false;
         if (passwordPrompt_) return handlePassword(keys);
         if (networkPicker_) return handleNetworkPicker(keys, keyUp, keyDown);
-        if (editing_) return editCity(keys);
 
         if (keyUp || has(keys, ';')) {
-            selected_ = selected_ ? selected_ - 1 : 5;
+            selected_ = selected_ ? selected_ - 1 : 2;
             return true;
         }
         if (keyDown || has(keys, '.')) {
-            selected_ = (selected_ + 1) % 6;
-            return true;
-        }
-        if (selected_ == 4 && (keyLeft || has(keys, ',')) && brightness > 32) {
-            brightness = brightness > 64 ? brightness - 32 : 32;
-            M5Cardputer.Display.setBrightness(brightness);
-            return true;
-        }
-        if (selected_ == 4 && (keyRight || has(keys, '/')) && brightness < 255) {
-            brightness = brightness < 223 ? brightness + 32 : 255;
-            M5Cardputer.Display.setBrightness(brightness);
-            return true;
-        }
-        if (selected_ == 5 && (keyLeft || has(keys, ',')) &&
-            notificationVolume_ >= 5) {
-            notificationVolume_ -= 5;
-            preferences_.putUChar("notify_vol", notificationVolume_);
-            return true;
-        }
-        if (selected_ == 5 && (keyRight || has(keys, '/')) &&
-            notificationVolume_ <= 95) {
-            notificationVolume_ += 5;
-            preferences_.putUChar("notify_vol", notificationVolume_);
+            selected_ = (selected_ + 1) % 3;
             return true;
         }
         if (!keys.enter) return false;
         if (selected_ == 0) scanNetworks();
-        else if (selected_ == 3) {
-            editing_ = true;
-        } else if (selected_ == 1 && ssid_.length()) {
+        else if (selected_ == 1 && ssid_.length()) {
             startConnection(ssid_, password_);
         }
         return true;
     }
 
     bool editing() const {
-        return editing_ || networkPicker_ || passwordPrompt_ || connecting_ || scanning_;
+        return networkPicker_ || passwordPrompt_ || connecting_ || scanning_;
     }
 
     bool update() {
@@ -215,22 +173,17 @@ public:
         return false;
     }
 
-    const String& city() const { return city_; }
-    uint8_t notificationVolume() const { return notificationVolume_; }
     wl_status_t status() const { return WiFi.status(); }
 
 private:
     Preferences preferences_;
     String ssid_;
     String password_;
-    String city_;
     String passwordDraft_;
     String pendingSsid_;
     String pendingPassword_;
     String connectionNotice_;
     uint8_t selected_;
-    uint8_t notificationVolume_;
-    bool editing_;
     bool networkPicker_;
     bool passwordPrompt_;
     bool connecting_;
@@ -372,22 +325,6 @@ private:
         noticeUntil_ = millis() + 4000UL;
     }
 
-    bool editCity(const Keyboard_Class::KeysState& keys) {
-        if (keys.tab || has(keys, '`')) {
-            editing_ = false;
-            return true;
-        }
-        if (keys.enter) {
-            preferences_.putString("weather_city", city_);
-            editing_ = false;
-            return true;
-        }
-        if (keys.del && city_.length()) city_.remove(city_.length() - 1);
-        for (char c : keys.word) {
-            if (c >= 32 && c <= 126 && city_.length() < 40) city_ += c;
-        }
-        return true;
-    }
 };
 
 #endif

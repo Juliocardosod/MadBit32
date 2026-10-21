@@ -28,6 +28,22 @@ int main() {
 
     nav.proximaOpcaoMenu();
     assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_CONFIG_APPS);
+    nav.abrirSubtela(TELA_AGENDA);
+    assert(nav.getEstado() == TELA_AGENDA);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_CONFIG_APPS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
+    assert(nav.getEstado() == TELA_EVENTOS);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_MENU);
+
+    nav.proximaOpcaoMenu();
+    assert(nav.entrarNaOpcaoMenu());
     assert(nav.getEstado() == TELA_POMODORO);
     assert(nav.voltar());
     assert(nav.getEstado() == TELA_MENU);
