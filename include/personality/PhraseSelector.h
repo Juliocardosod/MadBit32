@@ -465,6 +465,32 @@ public:
         return phrasesFor(group)[index];
     }
 
+    const char* chooseTime(uint8_t period, uint32_t randomValue) {
+        // PHRASES_TIME mantém as frases gerais para compatibilidade, mas a
+        // saudação automática só pode escolher frases do período atual.
+        static const uint8_t morning[] = {0, 1, 6, 10, 11};
+        static const uint8_t afternoon[] = {2, 3, 12};
+        static const uint8_t evening[] = {4, 5, 8, 9, 13, 14};
+        const uint8_t* choices = morning;
+        uint8_t count = sizeof(morning);
+        if (period == 1) {
+            choices = afternoon;
+            count = sizeof(afternoon);
+        } else if (period >= 2) {
+            choices = evening;
+            count = sizeof(evening);
+        }
+
+        const int8_t previous = lastIndex_[PHRASES_TIME];
+        uint8_t choice = static_cast<uint8_t>(randomValue % count);
+        if (count > 1 && previous >= 0 && choices[choice] == previous) {
+            choice = static_cast<uint8_t>((choice + 1) % count);
+        }
+        const uint8_t index = choices[choice];
+        lastIndex_[PHRASES_TIME] = static_cast<int8_t>(index);
+        return phrasesFor(PHRASES_TIME)[index];
+    }
+
     int lastIndex(PhraseGroup group) const {
         if (group < PHRASES_IRONY || group >= PHRASE_GROUP_COUNT) {
             return -1;

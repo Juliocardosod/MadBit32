@@ -19,7 +19,8 @@ enum EstadoTela {
     TELA_REDE,
     TELA_TAREFAS,
     TELA_BLE,
-    TELA_BLE_KEYBOARD
+    TELA_BLE_KEYBOARD,
+    TELA_USB_STORAGE
 };
 
 class StateMachine {

@@ -7,6 +7,7 @@
 #include <NimBLEDevice.h>
 #include <math.h>
 #include <atomic>
+#include "PdmMicCapture.h"
 
 namespace NativeApps {
 
@@ -23,7 +24,9 @@ struct PomodoroState {
 static PomodoroState pomodoro = {false, false, 0, FOCUS_MS, 0};
 static uint8_t oracleLast = 255;
 static bool tunerReady = false;
+static bool tunerSamplePending = false;
 static uint32_t tunerSampleAt = 0;
+static uint32_t tunerLastDebugAt = 0;
 static float tunerFrequency = 0.0f;
 static int tunerLastCents = 0;
 static uint32_t tunerSuccessCount = 0;
@@ -38,12 +41,20 @@ static uint8_t taskCount = 0;
 static uint8_t taskSelected = 0;
 static bool taskEditing = false;
 static String taskDraft;
-static bool bleInitialized = false;
 static bool bleScanComplete = false;
 static bool bleScanRunning = false;
 static bool bleScanFailed = false;
 static std::atomic<bool> bleCompletionNotified(false);
 static uint8_t bleSelected = 0;
+
+class BleScanCallbacks : public NimBLEScanCallbacks {
+public:
+    void onScanEnd(const NimBLEScanResults&, int) override {
+        bleCompletionNotified.store(true, std::memory_order_release);
+    }
+};
+
+static BleScanCallbacks bleScanCallbacks;
 
 static const char* const oracleAnswers[] = {
     "Sim. Mas confira o amplificador.",
@@ -175,7 +186,9 @@ inline void nextOracle() {
 
 inline void tunerBegin() {
     M5Cardputer.Speaker.end();
-    tunerReady = M5Cardputer.Mic.isEnabled() && M5Cardputer.Mic.begin();
+    M5Cardputer.Mic.end();
+    tunerReady = pdmMicCapture().begin(8000);
+    tunerSamplePending = false;
     tunerFrequency = 0.0f;
     tunerLastCents = 0;
     tunerSampleAt = 0;
@@ -183,6 +196,7 @@ inline void tunerBegin() {
     tunerStableInTuneCount = 0;
     tunerSuccessAnnounced = false;
     tunerCurrentNote = "";
+    if (!tunerReady) Serial.println("[MIC TUNER] PDM initialization failed");
     frame("AFINADOR");
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
@@ -193,8 +207,9 @@ inline void tunerBegin() {
 }
 
 inline void tunerEnd() {
-    if (tunerReady) M5Cardputer.Mic.end();
+    if (tunerReady) pdmMicCapture().end();
     tunerReady = false;
+    tunerSamplePending = false;
 }
 
 inline void drawTuner() {
@@ -278,73 +293,96 @@ inline const char* noteName(float frequency, int& cents, int& octave) {
     return names[(rounded % 12 + 12) % 12];
 }
 
-inline void tunerUpdate(uint32_t now) {
-    if (!tunerReady || now - tunerSampleAt < 250) return;
-    tunerSampleAt = now;
-    if (M5Cardputer.Mic.record(tunerSamples, 1024, 8000)) {
-        const float detectedFrequency =
-            detectFrequency(tunerSamples, 1024, 8000);
-        frame("AFINADOR");
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        if (detectedFrequency < 1.0f) {
-            tunerStableInTuneCount = 0;
-            if (tunerLastSignalAt && now - tunerLastSignalAt >= 2000UL) {
-                tunerSuccessAnnounced = false;
-            }
-            M5Cardputer.Display.setTextSize(1);
-            if (tunerCurrentNote.length()) {
-                char line[40];
-                snprintf(line, sizeof(line), "%s  %.1f Hz",
-                         tunerCurrentNote.c_str(), tunerFrequency);
-                M5Cardputer.Display.setTextSize(2);
-                M5Cardputer.Display.drawCenterString(line, 120, 38);
-                snprintf(line, sizeof(line), "%+d cents", tunerLastCents);
-                M5Cardputer.Display.setTextSize(1);
-                M5Cardputer.Display.drawCenterString(line, 120, 73);
-                M5Cardputer.Display.drawCenterString(
-                    "Sem sinal - ultima nota", 120, 91);
-            } else {
-                M5Cardputer.Display.drawCenterString(
-                    "Aguardando som...", 120, 55);
-            }
-        } else {
-            tunerFrequency = detectedFrequency;
-            int cents = 0;
-            int octave = 0;
-            const char* note = noteName(tunerFrequency, cents, octave);
-            tunerLastSignalAt = now;
-            char noteWithOctave[8];
-            snprintf(noteWithOctave, sizeof(noteWithOctave), "%s%d",
-                     note, octave);
-            if (tunerCurrentNote != noteWithOctave) {
-                tunerCurrentNote = noteWithOctave;
-                tunerStableInTuneCount = 0;
-                tunerSuccessAnnounced = false;
-            }
-            if (abs(cents) <= 5) {
-                if (tunerStableInTuneCount < 3) ++tunerStableInTuneCount;
-                if (tunerStableInTuneCount >= 3 && !tunerSuccessAnnounced) {
-                    ++tunerSuccessCount;
-                    tunerSuccessAnnounced = true;
-                }
-            } else {
-                tunerStableInTuneCount = 0;
-                if (abs(cents) > 8) tunerSuccessAnnounced = false;
-            }
-            tunerLastCents = cents;
-            char line[32];
+inline void processTunerSamples(uint32_t now) {
+    const float detectedFrequency = detectFrequency(tunerSamples, 1024, 8000);
+    frame("AFINADOR");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    if (detectedFrequency < 1.0f) {
+        tunerStableInTuneCount = 0;
+        if (tunerLastSignalAt && now - tunerLastSignalAt >= 2000UL) {
+            tunerSuccessAnnounced = false;
+        }
+        M5Cardputer.Display.setTextSize(1);
+        if (tunerCurrentNote.length()) {
+            char line[40];
             snprintf(line, sizeof(line), "%s  %.1f Hz",
                      tunerCurrentNote.c_str(), tunerFrequency);
             M5Cardputer.Display.setTextSize(2);
             M5Cardputer.Display.drawCenterString(line, 120, 38);
-            snprintf(line, sizeof(line), "%+d cents", cents);
+            snprintf(line, sizeof(line), "%+d cents", tunerLastCents);
             M5Cardputer.Display.setTextSize(1);
             M5Cardputer.Display.drawCenterString(line, 120, 73);
-            M5Cardputer.Display.drawCenterString(
-                cents < -5 ? "Afine para cima" : cents > 5 ? "Afine para baixo" : "Afinada",
-                120, 91);
+            M5Cardputer.Display.drawCenterString("Sem sinal - ultima nota", 120, 91);
+        } else {
+            M5Cardputer.Display.drawCenterString("Aguardando som...", 120, 55);
         }
-        footer("`: sair");
+    } else {
+        tunerFrequency = detectedFrequency;
+        int cents = 0;
+        int octave = 0;
+        const char* note = noteName(tunerFrequency, cents, octave);
+        tunerLastSignalAt = now;
+        char noteWithOctave[8];
+        snprintf(noteWithOctave, sizeof(noteWithOctave), "%s%d", note, octave);
+        if (tunerCurrentNote != noteWithOctave) {
+            tunerCurrentNote = noteWithOctave;
+            tunerStableInTuneCount = 0;
+            tunerSuccessAnnounced = false;
+        }
+        if (abs(cents) <= 5) {
+            if (tunerStableInTuneCount < 3) ++tunerStableInTuneCount;
+            if (tunerStableInTuneCount >= 3 && !tunerSuccessAnnounced) {
+                ++tunerSuccessCount;
+                tunerSuccessAnnounced = true;
+            }
+        } else {
+            tunerStableInTuneCount = 0;
+            if (abs(cents) > 8) tunerSuccessAnnounced = false;
+        }
+        tunerLastCents = cents;
+        char line[32];
+        snprintf(line, sizeof(line), "%s  %.1f Hz",
+                 tunerCurrentNote.c_str(), tunerFrequency);
+        M5Cardputer.Display.setTextSize(2);
+        M5Cardputer.Display.drawCenterString(line, 120, 38);
+        snprintf(line, sizeof(line), "%+d cents", cents);
+        M5Cardputer.Display.setTextSize(1);
+        M5Cardputer.Display.drawCenterString(line, 120, 73);
+        M5Cardputer.Display.drawCenterString(
+            cents < -5 ? "Afine para cima" : cents > 5 ? "Afine para baixo" : "Afinada",
+            120, 91);
+    }
+    footer("`: sair");
+}
+
+inline void tunerUpdate(uint32_t now) {
+    if (!tunerReady) return;
+    if (!pdmMicCapture().running()) {
+        if (now - tunerLastDebugAt >= 2000UL) {
+            tunerLastDebugAt = now;
+            Serial.println("[MIC TUNER] capture task not running");
+        }
+        return;
+    }
+    if (tunerSamplePending) {
+        if (pdmMicCapture().busy()) return;
+        tunerSamplePending = false;
+        if (!pdmMicCapture().takeResult()) {
+            if (now - tunerLastDebugAt >= 2000UL) {
+                tunerLastDebugAt = now;
+                Serial.println("[MIC TUNER] I2S capture failed");
+            }
+            return;
+        }
+        processTunerSamples(now);
+        return;
+    }
+    if (now - tunerSampleAt < 250) return;
+    tunerSampleAt = now;
+    tunerSamplePending = pdmMicCapture().request(tunerSamples, 1024);
+    if (!tunerSamplePending && now - tunerLastDebugAt >= 2000UL) {
+        tunerLastDebugAt = now;
+        Serial.println("[MIC TUNER] record request rejected");
     }
 }
 
@@ -517,26 +555,26 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
     return false;
 }
 
-inline void bleScanCompleteCallback(NimBLEScanResults) {
-    bleCompletionNotified.store(true, std::memory_order_release);
-}
-
 inline bool scanBle() {
     if (bleScanRunning) return false;
-    if (!bleInitialized) {
-        if (!NimBLEDevice::getInitialized()) NimBLEDevice::init("");
-        bleInitialized = true;
+    if (!NimBLEDevice::isInitialized() && !NimBLEDevice::init("")) {
+        Serial.println("[BLE SCAN] NimBLE init failed");
+        return false;
     }
     NimBLEScan* scan = NimBLEDevice::getScan();
-    if (!scan) return false;
+    if (!scan) {
+        Serial.println("[BLE SCAN] scan object unavailable");
+        return false;
+    }
     scan->setActiveScan(false);
     scan->setInterval(100);
     scan->setWindow(40);
     scan->setMaxResults(8);
+    scan->setScanCallbacks(&bleScanCallbacks, false);
     bleScanComplete = false;
     bleScanFailed = false;
     bleCompletionNotified.store(false, std::memory_order_release);
-    bleScanRunning = scan->start(3, bleScanCompleteCallback, false);
+    bleScanRunning = scan->start(3, false);
     bleScanFailed = !bleScanRunning;
     bleScanComplete = !bleScanRunning;
     bleSelected = 0;
@@ -582,13 +620,14 @@ inline void drawBleScanner() {
             if (bleSelected >= count) bleSelected = count - 1;
             uint8_t first = bleSelected > 4 ? bleSelected - 4 : 0;
             for (uint8_t row = 0; row < 5 && first + row < count; ++row) {
-            NimBLEAdvertisedDevice dev = results.getDevice(first + row);
-            String name = dev.getName().c_str();
-            if (!name.length()) name = dev.getAddress().toString().c_str();
+            const NimBLEAdvertisedDevice* dev = results.getDevice(first + row);
+            if (!dev) continue;
+            String name = dev->getName().c_str();
+            if (!name.length()) name = dev->getAddress().toString().c_str();
             if (name.length() > 23) name = name.substring(0, 20) + "...";
             char line[40];
             snprintf(line, sizeof(line), "%s%s  %d dBm",
-                     first + row == bleSelected ? "> " : "  ", name.c_str(), dev.getRSSI());
+                     first + row == bleSelected ? "> " : "  ", name.c_str(), dev->getRSSI());
             M5Cardputer.Display.setTextColor(first + row == bleSelected ? CYAN : WHITE, BLACK);
             M5Cardputer.Display.drawString(line, 12, 29 + row * 15);
             }

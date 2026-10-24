@@ -3,6 +3,7 @@
 
 #include <M5Cardputer.h>
 #include <math.h>
+#include "PdmMicCapture.h"
 #include "Routine.h"
 #include "SoundLevelClassifier.h"
 
@@ -25,7 +26,7 @@ public:
     bool pauseForPlayback() {
         const bool wasEnabled = micEnabled_;
         if (micEnabled_) {
-            M5Cardputer.Mic.end();
+            pdmMicCapture().end();
             micEnabled_ = false;
             samplePending_ = false;
         }
@@ -36,7 +37,7 @@ public:
         if (captureAllowed_ == allowed) return;
         captureAllowed_ = allowed;
         if (!allowed) {
-            if (micEnabled_) M5Cardputer.Mic.end();
+            if (micEnabled_) pdmMicCapture().end();
             micEnabled_ = false;
             samplePending_ = false;
             lastSampleAt_ = millis();
@@ -46,7 +47,7 @@ public:
     }
 
     void resumeAfterPlayback(bool wasEnabled) {
-        if (!wasEnabled || !captureAllowed_ || !M5Cardputer.Mic.isEnabled()) return;
+        if (!wasEnabled || !captureAllowed_) return;
         micEnabled_ = startMicrophone();
         samplePending_ = false;
         if (micEnabled_) {
@@ -60,7 +61,7 @@ public:
 
     RoutineEvent update(uint32_t now) override {
         if (!captureAllowed_) return ROUTINE_EVENT_NONE;
-        if (micEnabled_ && !M5Cardputer.Mic.isRunning()) {
+        if (micEnabled_ && !pdmMicCapture().running()) {
             micEnabled_ = false;
             samplePending_ = false;
             lastSampleAt_ = now - MIC_RETRY_INTERVAL_MS;
@@ -80,9 +81,12 @@ public:
             return ROUTINE_EVENT_NONE;
         }
         if (samplePending_) {
-            if (M5Cardputer.Mic.isRecording()) {
+            if (pdmMicCapture().busy()) {
                 if (now - lastSampleAt_ >= SAMPLE_TIMEOUT_MS) {
-                    M5Cardputer.Mic.end();
+                    Serial.printf("[MIC AMB] capture timeout pending=%u\n",
+                                  static_cast<unsigned int>(
+                                      pdmMicCapture().busy()));
+                    pdmMicCapture().end();
                     micEnabled_ = false;
                     samplePending_ = false;
                     recordFailure();
@@ -92,18 +96,23 @@ public:
             }
             samplePending_ = false;
             consecutiveFailures_ = 0;
+            if (!pdmMicCapture().takeResult()) {
+                recordFailure();
+                return ROUTINE_EVENT_NONE;
+            }
             return processSamples();
         }
         if (now - lastSampleAt_ < SAMPLE_INTERVAL_MS) {
             return ROUTINE_EVENT_NONE;
         }
         lastSampleAt_ = now;
-        samplePending_ = M5Cardputer.Mic.record(
-            samples_, SAMPLE_COUNT, SAMPLE_RATE);
+        samplePending_ = pdmMicCapture().request(samples_, SAMPLE_COUNT);
         if (!samplePending_) {
+            Serial.printf("[MIC AMB] capture request rejected running=%u pending=%u\n",
+                          pdmMicCapture().running(), pdmMicCapture().busy());
             recordFailure();
             if (consecutiveFailures_ >= MAX_CONSECUTIVE_FAILURES) {
-                M5Cardputer.Mic.end();
+                pdmMicCapture().end();
                 micEnabled_ = false;
                 lastSampleAt_ = now;
             }
@@ -114,7 +123,7 @@ public:
     }
 
     uint16_t rms() const { return lastRms_; }
-    bool ready() const { return micEnabled_ && M5Cardputer.Mic.isRunning(); }
+    bool ready() const { return micEnabled_ && pdmMicCapture().running(); }
     uint16_t failedSamples() const { return failedSamples_; }
     uint16_t restartCount() const { return restartCount_; }
 
@@ -123,15 +132,8 @@ private:
 
     bool startMicrophone() {
         M5Cardputer.Speaker.end();
-        auto micConfig = M5Cardputer.Mic.config();
-        micConfig.sample_rate = SAMPLE_RATE;
-        micConfig.over_sampling = 1;
-        micConfig.stereo = false;
-        micConfig.left_channel = true;
-        M5Cardputer.Mic.config(micConfig);
-        const bool started = M5Cardputer.Mic.isEnabled() &&
-                             M5Cardputer.Mic.begin() &&
-                             M5Cardputer.Mic.isRunning();
+        M5Cardputer.Mic.end();
+        const bool started = pdmMicCapture().begin(SAMPLE_RATE);
         return started;
     }
 
@@ -143,9 +145,10 @@ private:
     }
 
     RoutineEvent processSamples() {
-
         int64_t sum = 0;
-        for (size_t i = 0; i < SAMPLE_COUNT; ++i) sum += samples_[i];
+        for (size_t i = 0; i < SAMPLE_COUNT; ++i) {
+            sum += samples_[i];
+        }
         const int64_t mean = sum / static_cast<int64_t>(SAMPLE_COUNT);
         uint64_t squares = 0;
         for (size_t i = 0; i < SAMPLE_COUNT; ++i) {
@@ -154,7 +157,6 @@ private:
         }
         lastRms_ = static_cast<uint16_t>(sqrtf(
             static_cast<float>(squares / SAMPLE_COUNT)));
-
         const NoiseChange change = classifier_.update(samples_, SAMPLE_COUNT);
         if (change == NOISE_CHANGE_NOISE) {
             return ROUTINE_EVENT_AMBIENT_NOISE;
