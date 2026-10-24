@@ -9,13 +9,15 @@
 
 enum BuddyArpeggio {
     ARPEGGIO_BOOT,
-    ARPEGGIO_CHARGING,
-    ARPEGGIO_CHARGE_COMPLETE,
     ARPEGGIO_NOISE,
     ARPEGGIO_LOW_BATTERY,
     ARPEGGIO_XP,
     ARPEGGIO_LEVEL_UP,
-    ARPEGGIO_ROCK_RIFF
+    ARPEGGIO_ROCK_RIFF,
+    ARPEGGIO_AGENDA,
+    ARPEGGIO_WIFI_UP,
+    ARPEGGIO_WIFI_DOWN,
+    ARPEGGIO_WEATHER_ALERT
 };
 
 // Saída direta no I2S do NS4168, seguindo o caminho de RTTTL usado pelo
@@ -63,10 +65,6 @@ private:
         // Maiúsculas/minúsculas não alteram as notas; # representa sustenido.
         static const char boot[] =
             "MadBitBoot:d=8,o=4,b=118:e5,g5,b5";              // Em
-        static const char charging[] =
-            "MadBitCharge:d=8,o=4,b=128:a4,c#5,e5";           // A
-        static const char complete[] =
-            "MadBitFull:d=8,o=4,b=136:d5,f#5,a5";             // D
         static const char noise[] =
             "MadBitNoise:d=8,o=4,b=140:b4,d5,f5";             // B dim.
         static const char lowBattery[] =
@@ -77,16 +75,26 @@ private:
             "MadBitLevel:d=8,o=5,b=150:c6,e6,g6,c7";
         static const char rockRiff[] =
             "MadBitRiff:d=8,o=5,b=150:e5,g5,b5";
+        static const char agenda[] =
+            "MadBitAgenda:d=8,o=5,b=132:c5,e5,g5";              // C
+        static const char wifiUp[] =
+            "MadBitWifiUp:d=16,o=5,b=160:g5,c6,e6";
+        static const char wifiDown[] =
+            "MadBitWifiDown:d=8,o=4,b=105:e4,b4,e4";
+        static const char weatherAlert[] =
+            "MadBitWeather:d=8,o=4,b=110:d4,f4,a4";            // Dm
 
         switch (arpeggio) {
             case ARPEGGIO_BOOT: return boot;
-            case ARPEGGIO_CHARGING: return charging;
-            case ARPEGGIO_CHARGE_COMPLETE: return complete;
             case ARPEGGIO_NOISE: return noise;
             case ARPEGGIO_LOW_BATTERY: return lowBattery;
             case ARPEGGIO_XP: return xp;
             case ARPEGGIO_LEVEL_UP: return levelUp;
             case ARPEGGIO_ROCK_RIFF: return rockRiff;
+            case ARPEGGIO_AGENDA: return agenda;
+            case ARPEGGIO_WIFI_UP: return wifiUp;
+            case ARPEGGIO_WIFI_DOWN: return wifiDown;
+            case ARPEGGIO_WEATHER_ALERT: return weatherAlert;
             default: return nullptr;
         }
     }

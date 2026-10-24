@@ -17,8 +17,14 @@ public:
     }
 
     bool start() {
-        if (!initialize()) return false;
-        if (!advertising_->start()) return false;
+        if (!initialize()) {
+            Serial.println("[BLE HID] service initialization failed");
+            return false;
+        }
+        if (!advertising_->start()) {
+            Serial.println("[BLE HID] advertising start failed");
+            return false;
+        }
         active_ = true;
         connected_ = false;
         hasLastReport_ = false;
@@ -96,33 +102,46 @@ private:
 
     bool initialize() {
         if (initialized_) return true;
-        if (!NimBLEDevice::getInitialized()) {
-            NimBLEDevice::init("MadBit32 Teclado");
+        if (!NimBLEDevice::isInitialized()) {
+            if (!NimBLEDevice::init("MadBit32 Teclado")) return false;
         } else {
-            NimBLEDevice::setDeviceName("MadBit32 Teclado");
+            if (!NimBLEDevice::setDeviceName("MadBit32 Teclado")) return false;
         }
         NimBLEDevice::setSecurityAuth(true, false, true);
 
         server_ = NimBLEDevice::createServer();
-        if (!server_) return false;
+        if (!server_) {
+            Serial.println("[BLE HID] server allocation failed");
+            return false;
+        }
         hid_ = new NimBLEHIDDevice(server_);
-        if (!hid_) return false;
+        if (!hid_) {
+            Serial.println("[BLE HID] HID service allocation failed");
+            return false;
+        }
 
-        hid_->manufacturer("MadBit32");
-        hid_->pnp(0x02, 0x303A, 0x1001, 0x0100);
-        hid_->hidInfo(0, 1);
+        hid_->setManufacturer("MadBit32");
+        hid_->setPnp(0x02, 0x303A, 0x1001, 0x0100);
+        hid_->setHidInfo(0, 1);
         uint16_t reportMapSize = 0;
-        hid_->reportMap(reportMap(reportMapSize), reportMapSize);
-        inputReport_ = hid_->inputReport(1);
-        if (!inputReport_) return false;
+        hid_->setReportMap(reportMap(reportMapSize), reportMapSize);
+        inputReport_ = hid_->getInputReport(1);
+        if (!inputReport_) {
+            Serial.println("[BLE HID] input report creation failed");
+            return false;
+        }
         hid_->setBatteryLevel(100);
-        hid_->startServices();
+        if (!server_->start()) return false;
 
         advertising_ = server_->getAdvertising();
-        if (!advertising_) return false;
+        if (!advertising_) {
+            Serial.println("[BLE HID] advertising object unavailable");
+            return false;
+        }
+        advertising_->setName("MadBit32 Teclado");
         advertising_->setAppearance(HID_KEYBOARD);
-        advertising_->addServiceUUID(hid_->hidService()->getUUID());
-        advertising_->setScanResponse(true);
+        advertising_->addServiceUUID(hid_->getHidService()->getUUID());
+        advertising_->enableScanResponse(true);
         initialized_ = true;
         return true;
     }

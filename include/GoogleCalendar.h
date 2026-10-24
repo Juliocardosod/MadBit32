@@ -227,7 +227,6 @@ private:
             event.end = source["end"] | event.start;
             event.allDay = source["allDay"] | false;
         }
-        Serial.printf("[agenda] %u evento(s) recebido(s)\n", eventCount_);
         lastError_ = "";
         ++revision_;
         return true;
