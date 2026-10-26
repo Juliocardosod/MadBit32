@@ -5,6 +5,7 @@
 #include <AudioGeneratorRTTTL.h>
 #include <AudioOutputI2S.h>
 #include <M5Cardputer.h>
+#include "PdmMicCapture.h"
 #include <cstring>
 
 enum BuddyArpeggio {
@@ -27,6 +28,13 @@ public:
     bool play(BuddyArpeggio arpeggio, uint8_t volumePercent) {
         const char* melody = sequence(arpeggio);
         if (!melody) return false;
+        // GPIO43 is shared with the microphone; reset the pin matrix before speaker I2S.
+        M5Cardputer.Speaker.end();
+        M5Cardputer.Mic.end();
+        delay(50);
+        resetCardputerAudioPins();
+        delay(10);
+
 
         AudioOutputI2S output;
         output.SetPinout(SPEAKER_BCLK, SPEAKER_LRCLK, SPEAKER_DOUT, -1);
