@@ -2,15 +2,25 @@
 #define MADBIT_PDM_MIC_CAPTURE_H
 
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include <driver/i2s_pdm.h>
 #include <driver/i2s_std.h>
 #include <string.h>
 
 // Cardputer internal PDM microphone: CLK=GPIO43, DATA=GPIO46.
+inline void resetCardputerAudioPins() {
+    gpio_reset_pin(GPIO_NUM_43);
+    gpio_reset_pin(GPIO_NUM_46);
+}
+
 class PdmMicCapture {
 public:
     bool begin(uint32_t sampleRate) {
         end();
+        // GPIO43 is shared with the speaker; reset the pin matrix before PDM capture.
+        delay(50);
+        resetCardputerAudioPins();
+        delay(10);
         i2s_chan_config_t channelConfig =
             I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
         channelConfig.dma_desc_num = 8;
