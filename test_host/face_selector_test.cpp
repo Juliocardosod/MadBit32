@@ -2,6 +2,19 @@
 #include "personality/FaceSelector.h"
 
 int main() {
+    assert(faceOriginalCorrespondente(FACE_IRONIA) == FACE_IRONIA);
+    assert(faceOriginalCorrespondente(FACE_MUSICA) == FACE_MUSICA);
+    assert(faceOriginalCorrespondente(FACE_RUIDO) == FACE_RUIDO);
+    assert(faceOriginalCorrespondente(FACE_CURIOSO) == FACE_CURIOSO);
+    assert(faceOriginalCorrespondente(FACE_FOCADO) == FACE_IRONIA);
+    assert(faceOriginalCorrespondente(FACE_ORGULHOSO) == FACE_MUSICA);
+    assert(faceOriginalCorrespondente(FACE_CONFUSO) == FACE_CURIOSO);
+    assert(faceOriginalCorrespondente(FACE_SONOLENTO) == FACE_IRONIA);
+    assert(faceOriginalCorrespondente(FACE_ALIVIADO) == FACE_MUSICA);
+    assert(faceOriginalCorrespondente(FACE_IRRITADO) == FACE_RUIDO);
+    assert(faceOriginalCorrespondente(static_cast<FaceReaction>(FACE_REACTION_COUNT)) ==
+           FACE_IRONIA);
+
     FaceSelector selector;
     assert(selector.ultimo(FACE_IRONIA) == -1);
 
