@@ -6,6 +6,7 @@
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
 #include "personality/BuddyProgress.h"
+#include "personality/FaceIdlePolicy.h"
 #include "personality/ArpeggioPlayer.h"
 #include "BleKeyboard.h"
 #include "BleKeyboard.h"
@@ -120,8 +121,6 @@ bool carinhoEmCurso = false;
 uint8_t indiceComboRiff = 0;
 uint32_t ultimaTeclaComboRiff = 0;
 
-const uint32_t DURACAO_REACAO_CURIOSA_MS = 1500UL;
-const uint32_t INTERVALO_REACAO_CURIOSA_MS = 90000UL;
 const uint32_t DURACAO_REACAO_EVENTO_MS = 5000UL;
 const uint32_t DURACAO_FALA_MS = 5000UL;
 const int HOME_BUDDY_X = 48;
@@ -1005,13 +1004,9 @@ void renderizarInicio() {
         desenharSino(220, 15);
     }
     desenharRelogioInicio();
-    const bool semInternet = internetDisponibilidadeConhecida && !internetEstaDisponivel;
-    const bool longaInatividade = millis() - ultimaInteracaoUsuario >= 300000UL;
-    const bool buddySonolento = reacaoAtual == FACE_IRONIA &&
-                                (semInternet || longaInatividade);
     const FaceReaction reacaoVisual = carinhoAtivo
                                           ? FACE_MUSICA
-                                          : buddySonolento ? FACE_SONOLENTO : reacaoAtual;
+                                          : reacaoAtual;
     const uint8_t variacaoVisual = carinhoAtivo
                                        ? (carinhoForte ? 1 : 0)
                                        : variacaoAtual;
@@ -1315,6 +1310,9 @@ void processarRotinas() {
         millis(), eventos, RoutineManager::MAX_ROUTINES);
     bool mudou = false;
     const uint32_t agora = millis();
+    const bool semInternet = internetDisponibilidadeConhecida &&
+                             !internetEstaDisponivel;
+    const uint32_t inatividadeMs = agora - ultimaInteracaoUsuario;
 
     if (!eventoAgendaEmCurso && falaVisivel &&
         static_cast<int32_t>(agora - sumirFalaEm) >= 0) {
@@ -1363,11 +1361,12 @@ void processarRotinas() {
             escolherFace(FACE_IRONIA);
             ultimaReacaoIdle = agora;
             mudou = true;
-        } else if (reacaoAtual == FACE_IRONIA &&
-                   agora - ultimaInteracaoUsuario >= 45000UL &&
-                   agora - ultimaReacaoIdle >= INTERVALO_REACAO_CURIOSA_MS) {
-            escolherFace(FACE_CURIOSO);
-            reacaoVoltaParaPadraoEm = agora + DURACAO_REACAO_CURIOSA_MS;
+        } else if (FaceIdlePolicy::shouldAlternate(
+                       reacaoAtual, semInternet, inatividadeMs,
+                       agora - ultimaReacaoIdle)) {
+            escolherFace(FaceIdlePolicy::alternateFace(semInternet, inatividadeMs));
+            reacaoVoltaParaPadraoEm =
+                agora + FaceIdlePolicy::alternateDurationMs();
             ultimaReacaoIdle = agora;
             mudou = true;
         }
