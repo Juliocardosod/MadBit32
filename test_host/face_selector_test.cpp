@@ -23,4 +23,14 @@ int main() {
     assert(selector.sortear(FACE_RUIDO, 7, 1) == 0);
     assert(selector.sortear(FACE_CURIOSO, 9, 0) == 0);
     assert(selector.sortear(static_cast<FaceReaction>(FACE_REACTION_COUNT), 2, 4) == 0);
+
+    FaceSelector novasEmocoes;
+    for (int valor = FACE_FOCADO; valor <= FACE_IRRITADO; ++valor) {
+        const FaceReaction emocao = static_cast<FaceReaction>(valor);
+        assert(novasEmocoes.ultimo(emocao) == -1);
+        const uint8_t variante =
+            novasEmocoes.sortear(emocao, static_cast<uint32_t>(valor), 4);
+        assert(variante < 4);
+        assert(novasEmocoes.ultimo(emocao) == variante);
+    }
 }
