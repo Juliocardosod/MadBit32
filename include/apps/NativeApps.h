@@ -8,6 +8,7 @@
 #include <math.h>
 #include <atomic>
 #include "PdmMicCapture.h"
+#include "routines/SoundLevelClassifier.h"
 
 namespace NativeApps {
 
@@ -424,13 +425,18 @@ inline void drawNoiseMonitor(uint16_t rms, bool micReady,
         return;
     }
     const uint8_t level = static_cast<uint8_t>(min(100UL,
-        static_cast<unsigned long>(rms) * 100UL / 2400UL));
+        static_cast<unsigned long>(rms) * 100UL /
+            SOUND_LEVEL_RMS_REFERENCE));
     char line[32];
     snprintf(line, sizeof(line), "Nivel relativo: %u%%", level);
     M5Cardputer.Display.drawCenterString(line, 120, 42);
     M5Cardputer.Display.drawRect(25, 66, 190, 14, DARKGREY);
     M5Cardputer.Display.fillRect(27, 68, (186 * level) / 100, 10,
                                 level > 75 ? RED : level > 45 ? YELLOW : GREEN);
+    for (uint8_t segmento = 1; segmento < 4; ++segmento) {
+        const int x = 27 + (186 * segmento) / 4;
+        M5Cardputer.Display.drawFastVLine(x, 68, 10, BLACK);
+    }
     snprintf(line, sizeof(line), "RMS %u  (nao e dB)", rms);
     M5Cardputer.Display.setTextColor(CYAN, BLACK);
     M5Cardputer.Display.drawCenterString(line, 120, 91);
