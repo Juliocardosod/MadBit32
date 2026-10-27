@@ -97,6 +97,10 @@ uint32_t carinhoAte = 0;
 PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
 Preferences memoriaBuddy;
 BuddyProgress progressoBuddy;
+uint8_t paginaStatusSelecionada = 0;
+const char* const CHAVES_ACOES_XP[BUDDY_ACTION_COUNT] = {
+    "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner"
+};
 uint32_t pomodorosSalvos = 0;
 uint32_t afinacoesConfirmadasVistas = 0;
 uint16_t diasAgendaSalvos = 0;
@@ -170,6 +174,17 @@ void solicitarSomNotificacao(BuddyArpeggio som, bool& pendente,
     if (!solicitarArpejo(som, agora)) pendente = true;
 }
 
+void persistirProgressoBuddy() {
+    memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
+    memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
+    memoriaBuddy.putUInt("buddy_xp_all", progressoBuddy.totalXp());
+    for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
+        memoriaBuddy.putUInt(CHAVES_ACOES_XP[i],
+            progressoBuddy.actionCount(static_cast<BuddyAction>(i)));
+    }
+    memoriaBuddy.putBool("buddy_stats_v1", true);
+}
+
 void concederXp(BuddyAction acao, uint32_t agora) {
     BuddyReward recompensa;
     if (!progressoBuddy.award(acao, agora, recompensa)) return;
@@ -188,8 +203,7 @@ void concederXp(BuddyAction acao, uint32_t agora) {
         somProgressoPendente = true;
     }
     if (recompensa.leveledUp) {
-        memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
-        memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
+        persistirProgressoBuddy();
         progressoBuddySujo = false;
         ultimaGravacaoProgressoBuddy = agora;
     }
@@ -210,8 +224,7 @@ void atualizarAvisoEProgressoBuddy(uint32_t agora) {
 
     if (progressoBuddySujo &&
         agora - ultimaGravacaoProgressoBuddy >= 30000UL) {
-        memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
-        memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
+        persistirProgressoBuddy();
         progressoBuddySujo = false;
         ultimaGravacaoProgressoBuddy = agora;
     }
@@ -983,8 +996,17 @@ void renderizarMenu() {
     desenharRodape(";/.: mover  ENTER: abrir");
 }
 
-void renderizarStatus() {
-    desenharMoldura("STATUS E DIAGNOSTICO");
+void desenharNavegacaoStatus() {
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        " , / : trocar tela   ESC: voltar", 120, 117);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(
+        String(paginaStatusSelecionada + 1) + "/3", 228, 9);
+}
+
+void renderizarStatusDiagnostico() {
+    desenharMoldura("STATUS / DIAGNOSTICO");
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
 
     const int bateria = M5Cardputer.Power.getBatteryLevel();
@@ -1004,31 +1026,125 @@ void renderizarStatus() {
              static_cast<unsigned long>(dias),
              static_cast<unsigned long>(horas),
              static_cast<unsigned long>(minutos));
-    M5Cardputer.Display.drawString(linha, 16, 42);
+    M5Cardputer.Display.drawString(linha, 16, 40);
 
     snprintf(linha, sizeof(linha), "Heap livre: %lu KB",
              static_cast<unsigned long>(ESP.getFreeHeap() / 1024UL));
-    M5Cardputer.Display.drawString(linha, 16, 56);
+    M5Cardputer.Display.drawString(linha, 16, 52);
 
     snprintf(linha, sizeof(linha), "CPU: %u MHz",
              static_cast<unsigned int>(ESP.getCpuFreqMHz()));
-    M5Cardputer.Display.drawString(linha, 16, 70);
+    M5Cardputer.Display.drawString(linha, 16, 64);
     if (WiFi.status() == WL_CONNECTED) {
         snprintf(linha, sizeof(linha), "Wi-Fi: %d dBm  %s",
                  WiFi.RSSI(), WiFi.localIP().toString().c_str());
     } else {
         snprintf(linha, sizeof(linha), "Wi-Fi: desconectado");
     }
-    M5Cardputer.Display.drawString(linha, 16, 84);
+    M5Cardputer.Display.drawString(linha, 16, 76);
     String internetStatus = !internetDisponibilidadeConhecida
         ? "Internet: aguardando" : internetEstaDisponivel
             ? "Internet: disponivel" : "Internet: sem resposta";
-    M5Cardputer.Display.drawString(internetStatus, 16, 98);
+    M5Cardputer.Display.drawString(internetStatus, 16, 88);
     snprintf(linha, sizeof(linha), "Mic RMS: %u  Foco: %lu  Agenda: %u d",
              static_cast<unsigned int>(rotinaBarulhoAmbiente.rms()),
              static_cast<unsigned long>(pomodorosSalvos),
              static_cast<unsigned int>(diasAgendaSalvos));
-    M5Cardputer.Display.drawString(linha, 16, 112);
+    M5Cardputer.Display.drawString(linha, 16, 100);
+    desenharNavegacaoStatus();
+}
+
+void renderizarStatusXp() {
+    desenharMoldura("STATUS / XP");
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+
+    char linha[48];
+    const uint16_t xpNecessario = progressoBuddy.xpRequiredForNextLevel();
+    if (xpNecessario) {
+        snprintf(linha, sizeof(linha), "Nivel %u   XP %u/%u",
+                 static_cast<unsigned int>(progressoBuddy.level()),
+                 static_cast<unsigned int>(progressoBuddy.xp()),
+                 static_cast<unsigned int>(xpNecessario));
+    } else {
+        snprintf(linha, sizeof(linha), "Nivel %u   NIVEL MAXIMO",
+                 static_cast<unsigned int>(progressoBuddy.level()));
+    }
+    M5Cardputer.Display.drawString(linha, 16, 29);
+
+    M5Cardputer.Display.drawRect(16, 43, 208, 8, DARKGREY);
+    if (xpNecessario) {
+        const int preenchido = static_cast<int>(progressoBuddy.xp()) * 204 /
+                               xpNecessario;
+        M5Cardputer.Display.fillRect(18, 45, preenchido, 4, CYAN);
+    }
+
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    snprintf(linha, sizeof(linha), "XP acumulado: %lu",
+             static_cast<unsigned long>(progressoBuddy.totalXp()));
+    M5Cardputer.Display.drawString(linha, 16, 56);
+
+    char carinho[32];
+    char foco[32];
+    char tarefas[32];
+    char afinador[32];
+    snprintf(carinho, sizeof(carinho), "Carinho +5: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_AFFECTION)));
+    snprintf(foco, sizeof(foco), "Foco +25: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_POMODORO)));
+    snprintf(tarefas, sizeof(tarefas), "Tarefas +10: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_TASK)));
+    snprintf(afinador, sizeof(afinador), "Afinador +15: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_TUNER)));
+    M5Cardputer.Display.drawString(carinho, 16, 73);
+    M5Cardputer.Display.drawString(foco, 126, 73);
+    M5Cardputer.Display.drawString(tarefas, 16, 89);
+    M5Cardputer.Display.drawString(afinador, 126, 89);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString("Contadores iniciados nesta versao", 16, 104);
+    desenharNavegacaoStatus();
+}
+
+void renderizarStatusConquistas() {
+    desenharMoldura("STATUS / CONQUISTAS");
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    char titulo[40];
+    snprintf(titulo, sizeof(titulo), "Desbloqueadas: %u/%u",
+             static_cast<unsigned int>(
+                 progressoBuddy.unlockedAchievementCount()),
+             static_cast<unsigned int>(BUDDY_ACHIEVEMENT_COUNT));
+    M5Cardputer.Display.drawString(titulo, 16, 28);
+
+    static const char* const nomes[BUDDY_ACHIEVEMENT_COUNT] = {
+        "Primeiro carinho", "Primeiro foco concluido", "Primeira tarefa",
+        "Primeira nota afinada", "Versatil: usou as 4 acoes"
+    };
+    for (uint8_t i = 0; i < BUDDY_ACHIEVEMENT_COUNT; ++i) {
+        const bool desbloqueada = progressoBuddy.achievementUnlocked(
+            static_cast<BuddyAchievement>(i));
+        const int y = 44 + i * 14;
+        M5Cardputer.Display.setTextColor(
+            desbloqueada ? GREEN : DARKGREY, BLACK);
+        M5Cardputer.Display.drawString(desbloqueada ? "[OK]" : "[ ]", 16, y);
+        M5Cardputer.Display.setTextColor(
+            desbloqueada ? WHITE : DARKGREY, BLACK);
+        M5Cardputer.Display.drawString(nomes[i], 52, y);
+    }
+    desenharNavegacaoStatus();
+}
+
+void renderizarStatus() {
+    switch (paginaStatusSelecionada) {
+        case 1: renderizarStatusXp(); break;
+        case 2: renderizarStatusConquistas(); break;
+        default:
+            paginaStatusSelecionada = 0;
+            renderizarStatusDiagnostico();
+            break;
+    }
 }
 
 void renderizarConfiguracoes() {
@@ -1442,11 +1558,20 @@ void setup() {
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
-    progressoBuddy.restore(memoriaBuddy.getUChar("buddy_level", 1),
-                           memoriaBuddy.getUShort("buddy_xp", 0));
-    ultimaGravacaoProgressoBuddy = millis();
-    progressoBuddy.restore(memoriaBuddy.getUChar("buddy_level", 1),
-                           memoriaBuddy.getUShort("buddy_xp", 0));
+    const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
+    const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
+    if (memoriaBuddy.getBool("buddy_stats_v1", false)) {
+        uint32_t contagensAcoes[BUDDY_ACTION_COUNT];
+        for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
+            contagensAcoes[i] = memoriaBuddy.getUInt(CHAVES_ACOES_XP[i], 0);
+        }
+        progressoBuddy.restore(
+            nivelBuddySalvo, xpBuddySalvo,
+            memoriaBuddy.getUInt("buddy_xp_all", 0), contagensAcoes);
+    } else {
+        progressoBuddy.restore(nivelBuddySalvo, xpBuddySalvo);
+        persistirProgressoBuddy();
+    }
     ultimaGravacaoProgressoBuddy = millis();
     audioBloqueadoAposReset = audioInterrompidoPorReset;
     audioInterrompidoPorReset = false;
@@ -1759,6 +1884,7 @@ void loop() {
             tela != TELA_BLE_KEYBOARD &&
             (teclas.tab || (tela != TELA_MENU &&
                             KeyboardControls::character(teclas, 's')))) {
+            paginaStatusSelecionada = 0;
             stateMachine.abrirStatus();
             redesenhar = true;
         } else if (tela == TELA_PRINCIPAL && teclas.enter) {
@@ -1775,6 +1901,9 @@ void loop() {
             }
             if ((teclas.enter || KeyboardControls::right(teclas, 0)) &&
                 stateMachine.entrarNaOpcaoMenu()) {
+                if (stateMachine.getEstado() == TELA_STATUS) {
+                    paginaStatusSelecionada = 0;
+                }
                 switch (stateMachine.getEstado()) {
                     case TELA_POMODORO:
                         registrarReacaoApp(FACE_FOCADO, PHRASES_POMODORO);
@@ -1799,7 +1928,12 @@ void loop() {
                 redesenhar = true;
             }
         } else if (tela == TELA_STATUS) {
-            // ESC é tratado no início do bloco para voltar ao contexto anterior.
+            if (keyLeft || keyRight) {
+                paginaStatusSelecionada = keyLeft
+                    ? (paginaStatusSelecionada + 2) % 3
+                    : (paginaStatusSelecionada + 1) % 3;
+                redesenhar = true;
+            }
         } else if (tela == TELA_CONFIGURACOES) {
             if (keyUp || keyDown) {
                 categoriaConfiguracoesSelecionada = keyUp
