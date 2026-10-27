@@ -307,7 +307,8 @@ const uint8_t* bitmapDaReacao(FaceReaction reacao, uint8_t variacao) {
     if (variacao >= MADBIT_FACE_VARIANTS) {
         variacao = 0;
     }
-    return epd_bitmap_madbit_faces[reacao <= FACE_CURIOSO ? reacao : FACE_IRONIA][variacao];
+    const FaceReaction faceOriginal = faceOriginalCorrespondente(reacao);
+    return epd_bitmap_madbit_faces[faceOriginal][variacao];
 }
 
 void escolherFace(FaceReaction reacao) {
@@ -898,65 +899,6 @@ void atualizarRelogioInicio() {
     if (minuto != minutoRelogioInicioExibido) desenharRelogioInicio();
 }
 
-void desenharTracosEmocao(FaceReaction reacao, int x, int y, uint16_t cor) {
-    if (reacao < FACE_FOCADO) return;
-
-    // Apaga os traços antigos no fundo preto; o capacete e o contorno ficam intactos.
-#define BX(px) (x + (px) * 3 / 2)
-#define BY(py) (y + (py) * 3 / 2)
-    M5Cardputer.Display.fillRect(BX(18), BY(21), 60 * 3 / 2, 28 * 3 / 2, BLACK);
-    const uint16_t tinta = cor;
-    switch (reacao) {
-        case FACE_FOCADO:
-            M5Cardputer.Display.drawLine(BX(27), BY(27), BX(39), BY(29), tinta);
-            M5Cardputer.Display.drawLine(BX(57), BY(29), BX(69), BY(27), tinta);
-            M5Cardputer.Display.drawFastHLine(BX(29), BY(32), 11 * 3 / 2, tinta);
-            M5Cardputer.Display.drawFastHLine(BX(56), BY(32), 11 * 3 / 2, tinta);
-            M5Cardputer.Display.drawFastHLine(BX(43), BY(43), 10 * 3 / 2, tinta);
-            break;
-        case FACE_ORGULHOSO:
-            M5Cardputer.Display.drawLine(BX(28), BY(32), BX(34), BY(28), tinta);
-            M5Cardputer.Display.drawLine(BX(34), BY(28), BX(40), BY(32), tinta);
-            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(62), BY(28), tinta);
-            M5Cardputer.Display.drawLine(BX(62), BY(28), BX(68), BY(32), tinta);
-            M5Cardputer.Display.drawLine(BX(39), BY(42), BX(48), BY(46), tinta);
-            M5Cardputer.Display.drawLine(BX(48), BY(46), BX(57), BY(42), tinta);
-            break;
-        case FACE_CONFUSO:
-            M5Cardputer.Display.drawLine(BX(28), BY(27), BX(39), BY(25), tinta);
-            M5Cardputer.Display.drawCircle(BX(34), BY(32), 5, tinta);
-            M5Cardputer.Display.drawCircle(BX(62), BY(32), 3, tinta);
-            M5Cardputer.Display.drawLine(BX(45), BY(44), BX(52), BY(41), tinta);
-            break;
-        case FACE_SONOLENTO:
-            M5Cardputer.Display.drawLine(BX(28), BY(31), BX(40), BY(32), tinta);
-            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(68), BY(31), tinta);
-            M5Cardputer.Display.drawFastHLine(BX(45), BY(43), 7 * 3 / 2, tinta);
-            break;
-        case FACE_ALIVIADO:
-            M5Cardputer.Display.drawLine(BX(28), BY(32), BX(34), BY(28), tinta);
-            M5Cardputer.Display.drawLine(BX(34), BY(28), BX(40), BY(32), tinta);
-            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(62), BY(28), tinta);
-            M5Cardputer.Display.drawLine(BX(62), BY(28), BX(68), BY(32), tinta);
-            M5Cardputer.Display.drawLine(BX(39), BY(41), BX(44), BY(45), tinta);
-            M5Cardputer.Display.drawLine(BX(44), BY(45), BX(52), BY(45), tinta);
-            M5Cardputer.Display.drawLine(BX(52), BY(45), BX(57), BY(41), tinta);
-            break;
-        case FACE_IRRITADO:
-            M5Cardputer.Display.drawLine(BX(27), BY(25), BX(40), BY(30), tinta);
-            M5Cardputer.Display.drawLine(BX(56), BY(30), BX(69), BY(25), tinta);
-            M5Cardputer.Display.drawLine(BX(29), BY(33), BX(40), BY(31), tinta);
-            M5Cardputer.Display.drawLine(BX(56), BY(31), BX(67), BY(33), tinta);
-            M5Cardputer.Display.drawLine(BX(41), BY(45), BX(48), BY(42), tinta);
-            M5Cardputer.Display.drawLine(BX(48), BY(42), BX(55), BY(45), tinta);
-            break;
-        default:
-            break;
-    }
-#undef BX
-#undef BY
-}
-
 void desenharIndicadorFoco() {
     const uint16_t cor = systemSettings.buddyColor();
     const int x = 228;
@@ -1012,7 +954,6 @@ void renderizarInicio() {
                                        : variacaoAtual;
     const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
     desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, systemSettings.buddyColor());
-    desenharTracosEmocao(reacaoVisual, HOME_BUDDY_X, HOME_BUDDY_Y, systemSettings.buddyColor());
     if (carinhoAtivo) desenharRostoCarinho();
     desenharProgressoBuddy();
     desenharAvisoBuddy();

@@ -18,6 +18,27 @@ enum FaceReaction {
     FACE_REACTION_COUNT
 };
 
+inline FaceReaction faceOriginalCorrespondente(FaceReaction reacao) {
+    switch (reacao) {
+        case FACE_IRONIA:
+        case FACE_SONOLENTO:
+        case FACE_FOCADO:
+            return FACE_IRONIA;
+        case FACE_MUSICA:
+        case FACE_ORGULHOSO:
+        case FACE_ALIVIADO:
+            return FACE_MUSICA;
+        case FACE_RUIDO:
+        case FACE_IRRITADO:
+            return FACE_RUIDO;
+        case FACE_CURIOSO:
+        case FACE_CONFUSO:
+            return FACE_CURIOSO;
+        default:
+            return FACE_IRONIA;
+    }
+}
+
 class FaceSelector {
 private:
     int ultimoIndice[FACE_REACTION_COUNT];
