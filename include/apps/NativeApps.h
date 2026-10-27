@@ -22,6 +22,7 @@ struct PomodoroState {
 };
 
 static PomodoroState pomodoro = {false, false, 0, FOCUS_MS, 0};
+inline uint32_t pomodoroCompletions() { return pomodoro.completedFocusSessions; }
 static uint8_t oracleLast = 255;
 static bool tunerReady = false;
 static bool tunerSamplePending = false;
@@ -30,6 +31,7 @@ static uint32_t tunerLastDebugAt = 0;
 static float tunerFrequency = 0.0f;
 static int tunerLastCents = 0;
 static uint32_t tunerSuccessCount = 0;
+inline uint32_t tunerSuccesses() { return tunerSuccessCount; }
 static uint32_t tunerLastSignalAt = 0;
 static uint8_t tunerStableInTuneCount = 0;
 static bool tunerSuccessAnnounced = false;
@@ -238,9 +240,12 @@ inline float tunerCorrelation(const int16_t* samples, size_t count,
 }
 
 inline float detectFrequency(const int16_t* samples, size_t count, uint32_t rate) {
+    if (!samples || count < 8 || rate == 0) return 0.0f;
+
     int32_t mean = 0;
     for (size_t i = 0; i < count; ++i) mean += samples[i];
     mean /= static_cast<int32_t>(count);
+
     int32_t peak = 0;
     for (size_t i = 0; i < count; ++i) {
         const int32_t value = abs(static_cast<int32_t>(samples[i]) - mean);
@@ -248,39 +253,56 @@ inline float detectFrequency(const int16_t* samples, size_t count, uint32_t rate
     }
     if (peak < 180) return 0.0f;
 
-    // Faixa cromatica ampliada: aproximadamente B0 a B5 para instrumentos.
-    const size_t minLag = rate / 1000;
-    const size_t maxLag = rate / 30;
-    float best = 0.0f;
+    size_t minLag = rate / 1000U;
+    if (minLag < 2) minLag = 2;
+    size_t maxLag = rate / 30U;
+    if (maxLag > count / 2) maxLag = count / 2;
+    if (maxLag > 266) maxLag = 266;
+    if (minLag >= maxLag) return 0.0f;
+
+    // YIN CMND: escolhe o primeiro minimo consistente para reduzir erros de oitava.
+    float normalizedDifference[267] = {};
+    float cumulativeDifference = 0.0f;
+    const size_t comparisonSamples = count - maxLag;
+    for (size_t lag = 1; lag <= maxLag; ++lag) {
+        float difference = 0.0f;
+        for (size_t i = 0; i < comparisonSamples; ++i) {
+            const float delta = static_cast<float>(samples[i]) -
+                                static_cast<float>(samples[i + lag]);
+            difference += delta * delta;
+        }
+        cumulativeDifference += difference;
+        normalizedDifference[lag] = cumulativeDifference > 0.0f
+            ? difference * static_cast<float>(lag) / cumulativeDifference
+            : 1.0f;
+    }
+
     size_t bestLag = 0;
-    for (size_t lag = minLag; lag <= maxLag && lag < count / 2; ++lag) {
-        const float norm = tunerCorrelation(samples, count, mean, lag);
-        if (norm > best) {
-            best = norm;
+    for (size_t lag = minLag; lag < maxLag; ++lag) {
+        if (normalizedDifference[lag] < 0.20f) {
+            while (lag < maxLag &&
+                   normalizedDifference[lag + 1] < normalizedDifference[lag]) {
+                ++lag;
+            }
             bestLag = lag;
+            break;
         }
     }
-    if (best <= 0.45f || !bestLag) return 0.0f;
+    if (!bestLag) return 0.0f;
 
-    // Interpolacao entre os lags vizinhos reduz o erro de cents, especialmente
-    // nas notas agudas, onde um unico sample representa muitos hertz.
-    float lagRefinado = static_cast<float>(bestLag);
-    if (bestLag > minLag && bestLag + 1 < count / 2) {
-        const float anterior =
-            tunerCorrelation(samples, count, mean, bestLag - 1);
-        const float centro = best;
-        const float seguinte =
-            tunerCorrelation(samples, count, mean, bestLag + 1);
+    float refinedLag = static_cast<float>(bestLag);
+    if (bestLag > 1 && bestLag < maxLag) {
+        const float anterior = normalizedDifference[bestLag - 1];
+        const float centro = normalizedDifference[bestLag];
+        const float seguinte = normalizedDifference[bestLag + 1];
         const float divisor = anterior - 2.0f * centro + seguinte;
         if (fabsf(divisor) > 0.000001f) {
             const float deslocamento =
                 0.5f * (anterior - seguinte) / divisor;
-            if (fabsf(deslocamento) <= 1.0f) {
-                lagRefinado += deslocamento;
-            }
+            if (fabsf(deslocamento) <= 1.0f) refinedLag += deslocamento;
         }
     }
-    return static_cast<float>(rate) / lagRefinado;
+    return static_cast<float>(rate) / refinedLag;
 }
 
 inline const char* noteName(float frequency, int& cents, int& octave) {

@@ -197,7 +197,7 @@ private:
 
     static bool has(const Keyboard_Class::KeysState& keys, char wanted) {
         for (char c : keys.word) {
-            if (c == wanted || c == wanted - ('a' - 'A')) return true;
+            if (c == wanted || (wanted >= 'a' && wanted <= 'z' && c == wanted - ('a' - 'A'))) return true;
         }
         return false;
     }

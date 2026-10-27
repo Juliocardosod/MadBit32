@@ -308,7 +308,7 @@ const uint8_t* bitmapDaReacao(FaceReaction reacao, uint8_t variacao) {
     if (variacao >= MADBIT_FACE_VARIANTS) {
         variacao = 0;
     }
-    return epd_bitmap_madbit_faces[reacao][variacao];
+    return epd_bitmap_madbit_faces[reacao <= FACE_CURIOSO ? reacao : FACE_IRONIA][variacao];
 }
 
 void escolherFace(FaceReaction reacao) {
@@ -320,6 +320,14 @@ void escolherFace(FaceReaction reacao) {
                                      : MADBIT_FACE_VARIANTS - 1;
     variacaoAtual = seletorFaces.sortear(
         reacao, static_cast<uint32_t>(random(limite)), MADBIT_FACE_VARIANTS);
+}
+
+void mostrarFalaTexto(const char* texto) {
+    mensagemAtual = texto;
+    const uint32_t agora = millis();
+    falaVisivel = true;
+    sumirFalaEm = agora + DURACAO_FALA_MS;
+    proximaFalaEm = agora + static_cast<uint32_t>(random(45000, 120001));
 }
 
 void mostrarFala(PhraseGroup grupoFrases) {
@@ -616,7 +624,7 @@ void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
     internetDisponibilidadeConhecida = true;
     mostrarAvisoBuddy("REDE", "OFFLINE", RED);
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
+        escolherReacao(FACE_CONFUSO, PHRASES_INTERNET_DOWN);
         renderizarTela();
     } else {
         registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
@@ -891,6 +899,91 @@ void atualizarRelogioInicio() {
     if (minuto != minutoRelogioInicioExibido) desenharRelogioInicio();
 }
 
+void desenharTracosEmocao(FaceReaction reacao, int x, int y, uint16_t cor) {
+    if (reacao < FACE_FOCADO) return;
+
+    // A máscara base já desenhou o capacete e o rosto. Limpamos só os traços internos.
+#define BX(px) (x + (px) * 3 / 2)
+#define BY(py) (y + (py) * 3 / 2)
+    M5Cardputer.Display.fillRect(BX(18), BY(21), 60 * 3 / 2, 28 * 3 / 2, cor);
+    const uint16_t tinta = BLACK;
+    switch (reacao) {
+        case FACE_FOCADO:
+            M5Cardputer.Display.drawLine(BX(27), BY(27), BX(39), BY(29), tinta);
+            M5Cardputer.Display.drawLine(BX(57), BY(29), BX(69), BY(27), tinta);
+            M5Cardputer.Display.fillRect(BX(29), BY(31), 11 * 3 / 2, 2 * 3 / 2, tinta);
+            M5Cardputer.Display.fillRect(BX(56), BY(31), 11 * 3 / 2, 2 * 3 / 2, tinta);
+            M5Cardputer.Display.drawFastHLine(BX(43), BY(43), 10 * 3 / 2, tinta);
+            break;
+        case FACE_ORGULHOSO:
+            M5Cardputer.Display.drawLine(BX(28), BY(32), BX(34), BY(28), tinta);
+            M5Cardputer.Display.drawLine(BX(34), BY(28), BX(40), BY(32), tinta);
+            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(62), BY(28), tinta);
+            M5Cardputer.Display.drawLine(BX(62), BY(28), BX(68), BY(32), tinta);
+            M5Cardputer.Display.drawLine(BX(39), BY(42), BX(48), BY(46), tinta);
+            M5Cardputer.Display.drawLine(BX(48), BY(46), BX(57), BY(42), tinta);
+            break;
+        case FACE_CONFUSO:
+            M5Cardputer.Display.drawLine(BX(28), BY(27), BX(39), BY(25), tinta);
+            M5Cardputer.Display.drawCircle(BX(34), BY(32), 5, tinta);
+            M5Cardputer.Display.fillCircle(BX(62), BY(32), 3, tinta);
+            M5Cardputer.Display.drawLine(BX(45), BY(44), BX(52), BY(41), tinta);
+            break;
+        case FACE_SONOLENTO:
+            M5Cardputer.Display.drawLine(BX(28), BY(31), BX(40), BY(32), tinta);
+            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(68), BY(31), tinta);
+            M5Cardputer.Display.drawFastHLine(BX(45), BY(43), 7 * 3 / 2, tinta);
+            break;
+        case FACE_ALIVIADO:
+            M5Cardputer.Display.drawLine(BX(28), BY(32), BX(34), BY(28), tinta);
+            M5Cardputer.Display.drawLine(BX(34), BY(28), BX(40), BY(32), tinta);
+            M5Cardputer.Display.drawLine(BX(56), BY(32), BX(62), BY(28), tinta);
+            M5Cardputer.Display.drawLine(BX(62), BY(28), BX(68), BY(32), tinta);
+            M5Cardputer.Display.drawLine(BX(39), BY(41), BX(44), BY(45), tinta);
+            M5Cardputer.Display.drawLine(BX(44), BY(45), BX(52), BY(45), tinta);
+            M5Cardputer.Display.drawLine(BX(52), BY(45), BX(57), BY(41), tinta);
+            break;
+        case FACE_IRRITADO:
+            M5Cardputer.Display.drawLine(BX(27), BY(25), BX(40), BY(30), tinta);
+            M5Cardputer.Display.drawLine(BX(56), BY(30), BX(69), BY(25), tinta);
+            M5Cardputer.Display.fillRect(BX(29), BY(32), 11 * 3 / 2, 2 * 3 / 2, tinta);
+            M5Cardputer.Display.fillRect(BX(56), BY(32), 11 * 3 / 2, 2 * 3 / 2, tinta);
+            M5Cardputer.Display.drawLine(BX(41), BY(45), BX(48), BY(42), tinta);
+            M5Cardputer.Display.drawLine(BX(48), BY(42), BX(55), BY(45), tinta);
+            break;
+        default:
+            break;
+    }
+#undef BX
+#undef BY
+}
+
+void desenharIndicadorFoco() {
+    const uint16_t cor = systemSettings.buddyColor();
+    const int x = 228;
+    const int y = 13;
+    M5Cardputer.Display.fillCircle(x, y, 9, cor);
+    M5Cardputer.Display.drawCircle(x, y, 9, BLACK);
+    M5Cardputer.Display.fillRect(x - 5, y - 1, 4, 2, BLACK);
+    M5Cardputer.Display.fillRect(x + 1, y - 1, 4, 2, BLACK);
+    M5Cardputer.Display.drawFastHLine(x - 2, y + 4, 5, BLACK);
+}
+
+void desenharIndicadorOrgulhoso() {
+    const uint16_t cor = systemSettings.buddyColor();
+    const int x = 228;
+    const int y = 13;
+    M5Cardputer.Display.fillCircle(x, y, 9, cor);
+    M5Cardputer.Display.drawCircle(x, y, 9, BLACK);
+    M5Cardputer.Display.drawLine(x - 6, y + 1, x - 3, y - 2, BLACK);
+    M5Cardputer.Display.drawLine(x - 3, y - 2, x, y + 1, BLACK);
+    M5Cardputer.Display.drawLine(x + 1, y + 1, x + 4, y - 2, BLACK);
+    M5Cardputer.Display.drawLine(x + 4, y - 2, x + 7, y + 1, BLACK);
+    M5Cardputer.Display.drawLine(x - 5, y + 4, x - 2, y + 6, BLACK);
+    M5Cardputer.Display.drawLine(x - 2, y + 6, x + 3, y + 6, BLACK);
+    M5Cardputer.Display.drawLine(x + 3, y + 6, x + 6, y + 4, BLACK);
+}
+
 void renderizarInicio() {
     M5Cardputer.Display.fillScreen(BLACK);
     M5Cardputer.Display.setTextSize(1);
@@ -912,12 +1005,19 @@ void renderizarInicio() {
         desenharSino(220, 15);
     }
     desenharRelogioInicio();
-    const FaceReaction reacaoVisual = carinhoAtivo ? FACE_MUSICA : reacaoAtual;
+    const bool semInternet = internetDisponibilidadeConhecida && !internetEstaDisponivel;
+    const bool longaInatividade = millis() - ultimaInteracaoUsuario >= 300000UL;
+    const bool buddySonolento = reacaoAtual == FACE_IRONIA &&
+                                (semInternet || longaInatividade);
+    const FaceReaction reacaoVisual = carinhoAtivo
+                                          ? FACE_MUSICA
+                                          : buddySonolento ? FACE_SONOLENTO : reacaoAtual;
     const uint8_t variacaoVisual = carinhoAtivo
                                        ? (carinhoForte ? 1 : 0)
                                        : variacaoAtual;
     const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
-    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, GREEN);
+    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, systemSettings.buddyColor());
+    desenharTracosEmocao(reacaoVisual, HOME_BUDDY_X, HOME_BUDDY_Y, systemSettings.buddyColor());
     if (carinhoAtivo) desenharRostoCarinho();
     desenharProgressoBuddy();
     desenharAvisoBuddy();
@@ -1224,7 +1324,7 @@ void processarRotinas() {
 
     for (size_t i = 0; i < quantidade; ++i) {
         if (eventos[i] == ROUTINE_EVENT_AMBIENT_NOISE) {
-            escolherFace(FACE_RUIDO);
+            escolherFace(FACE_IRRITADO);
             grupoFrasesAtual = PHRASES_NOISE;
             if ((!ultimoArpejoDeRuido ||
                  agora - ultimoArpejoDeRuido >= 90000UL) &&
@@ -1233,7 +1333,7 @@ void processarRotinas() {
                 mostrarAvisoBuddy("RUIDO", "ALTO", YELLOW);
             }
             if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
-                mostrarFala(PHRASES_NOISE);
+                mostrarFalaTexto("O ganho subiu. Minha paciencia, nao.");
                 ultimaFalaAmbiente = agora;
             }
             if (stateMachine.getEstado() != TELA_PRINCIPAL) {
@@ -1242,10 +1342,10 @@ void processarRotinas() {
             }
             mudou = true;
         } else if (eventos[i] == ROUTINE_EVENT_AMBIENT_SILENCE) {
-            escolherFace(FACE_IRONIA);
+            escolherFace(FACE_ALIVIADO);
             grupoFrasesAtual = PHRASES_SILENCE;
             if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
-                mostrarFala(PHRASES_SILENCE);
+                mostrarFalaTexto("O silencio voltou. Meus circuitos agradecem.");
                 ultimaFalaAmbiente = agora;
             }
             if (stateMachine.getEstado() != TELA_PRINCIPAL) {
@@ -1737,7 +1837,7 @@ void loop() {
                 stateMachine.entrarNaOpcaoMenu()) {
                 switch (stateMachine.getEstado()) {
                     case TELA_POMODORO:
-                        registrarReacaoApp(FACE_CURIOSO, PHRASES_POMODORO);
+                        registrarReacaoApp(FACE_FOCADO, PHRASES_POMODORO);
                         NativeApps::beginPomodoro(millis());
                         break;
                     case TELA_ORACULO:
@@ -1747,7 +1847,7 @@ void loop() {
                     case TELA_AFINADOR:
                         cancelarArpejoParaAfinador();
                         rotinaBarulhoAmbiente.pauseForPlayback();
-                        registrarReacaoApp(FACE_CURIOSO, PHRASES_MUSIC);
+                        registrarReacaoApp(FACE_FOCADO, PHRASES_MUSIC);
                         NativeApps::tunerBegin();
                         break;
                     case TELA_TAREFAS:
@@ -1827,8 +1927,42 @@ void loop() {
         agora - ultimaAtualizacaoPomodoro >= 1000UL) {
         ultimaAtualizacaoPomodoro = agora;
         NativeApps::drawPomodoro(agora);
+        static uint32_t pomodorosConcluidosVistos = 0;
+        static uint32_t orgulhoPomodoroAte = 0;
+        const uint32_t pomodorosConcluidos = NativeApps::pomodoroCompletions();
+        if (pomodorosConcluidos > pomodorosConcluidosVistos) {
+            pomodorosConcluidosVistos = pomodorosConcluidos;
+            orgulhoPomodoroAte = agora + 3000UL;
+            registrarReacaoApp(FACE_ORGULHOSO, PHRASES_POMODORO);
+            mostrarFalaTexto("Foco concluido. Mais um riff pro setlist.");
+        }
+        if (static_cast<int32_t>(orgulhoPomodoroAte - agora) > 0) {
+            desenharIndicadorOrgulhoso();
+            M5Cardputer.Display.setTextColor(systemSettings.buddyColor(), BLACK);
+            M5Cardputer.Display.drawCenterString("Ciclo concluido!", 120, 108);
+        } else {
+            desenharIndicadorFoco();
+        }
+        
     } else if (stateMachine.getEstado() == TELA_AFINADOR) {
         NativeApps::tunerUpdate(agora);
+        static uint32_t acertosAfinadorVistos = 0;
+        static uint32_t orgulhoAfinadorAte = 0;
+        const uint32_t acertosAfinador = NativeApps::tunerSuccesses();
+        if (acertosAfinador > acertosAfinadorVistos) {
+            acertosAfinadorVistos = acertosAfinador;
+            orgulhoAfinadorAte = agora + 2500UL;
+            registrarReacaoApp(FACE_ORGULHOSO, PHRASES_MUSIC);
+            mostrarFalaTexto("Nota cravada. Dio aprovaria.");
+        }
+        if (static_cast<int32_t>(orgulhoAfinadorAte - agora) > 0) {
+            desenharIndicadorOrgulhoso();
+            M5Cardputer.Display.setTextColor(systemSettings.buddyColor(), BLACK);
+            M5Cardputer.Display.drawCenterString("Nota cravada!", 120, 108);
+        } else {
+            desenharIndicadorFoco();
+        }
+        
     } else if (stateMachine.getEstado() == TELA_RUIDO &&
                agora - ultimaAtualizacaoRuidoTela >= 300UL) {
         ultimaAtualizacaoRuidoTela = agora;
