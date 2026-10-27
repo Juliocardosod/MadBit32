@@ -13,7 +13,7 @@ public:
                 : micEnabled_(false), samplePending_(false), captureAllowed_(true),
                     consecutiveFailures_(0), failedSamples_(0), restartCount_(0),
                     lastSampleAt_(0), lastRms_(0),
-          classifier_(700, 350, 2) {}
+                    classifier_() {}
 
     void begin() override {
         micEnabled_ = startMicrophone();
