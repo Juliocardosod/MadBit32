@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include <Preferences.h>
+#include <esp_system.h>
 #include <time.h>
 #include "KeyboardControls.h"
 #include "personality/Bitmaps.h"
@@ -59,6 +60,31 @@ bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
 bool somInicialTocado = false;
 RTC_DATA_ATTR bool audioInterrompidoPorReset = false;
+enum BootTraceStage : uint8_t {
+    BOOT_TRACE_NONE = 0,
+    BOOT_TRACE_SERIAL = 1,
+    BOOT_TRACE_M5 = 2,
+    BOOT_TRACE_WIFI_INIT = 3,
+    BOOT_TRACE_SETTINGS = 4,
+    BOOT_TRACE_MIC = 5,
+    BOOT_TRACE_DISPLAY = 6,
+    BOOT_TRACE_READY = 7,
+    BOOT_TRACE_LOOP = 8,
+    BOOT_TRACE_WIFI_WAIT = 9,
+    BOOT_TRACE_WIFI_CONNECTED = 10,
+    BOOT_TRACE_WEATHER = 11,
+    BOOT_TRACE_CALENDAR = 12,
+    BOOT_TRACE_GITHUB = 13
+};
+const uint32_t BOOT_TRACE_MAGIC = 0x4D423332UL;
+RTC_DATA_ATTR uint32_t bootTraceMagic = 0;
+RTC_DATA_ATTR uint32_t bootTraceCount = 0;
+RTC_DATA_ATTR uint8_t bootTraceStage = BOOT_TRACE_NONE;
+RTC_DATA_ATTR uint8_t bootTraceWifiStatus = 0xFF;
+uint32_t bootCountThisRun = 0;
+uint8_t previousBootStage = BOOT_TRACE_NONE;
+uint8_t previousBootWifiStatus = 0xFF;
+esp_reset_reason_t currentResetReason = ESP_RST_UNKNOWN;
 bool bateriaBaixaNotificada = false;
 uint32_t audioCooldownAte = 0;
 uint32_t somInicialAgendadoPara = 0;
@@ -141,6 +167,60 @@ const int HOME_BUDDY_X = 48;
 const int HOME_BUDDY_Y = 4;
 int64_t minutoRelogioInicioExibido = -2;
 bool relogioInicioSincronizado = false;
+
+const char* nomeEtapaBoot(uint8_t stage) {
+    switch (stage) {
+        case BOOT_TRACE_SERIAL: return "Serial";
+        case BOOT_TRACE_M5: return "M5.begin";
+        case BOOT_TRACE_WIFI_INIT: return "WiFi.begin";
+        case BOOT_TRACE_SETTINGS: return "configuracoes";
+        case BOOT_TRACE_MIC: return "microfone";
+        case BOOT_TRACE_DISPLAY: return "tela inicial";
+        case BOOT_TRACE_READY: return "setup concluido";
+        case BOOT_TRACE_LOOP: return "loop";
+        case BOOT_TRACE_WIFI_WAIT: return "Wi-Fi aguardando";
+        case BOOT_TRACE_WIFI_CONNECTED: return "Wi-Fi conectado";
+        case BOOT_TRACE_WEATHER: return "consulta clima";
+        case BOOT_TRACE_CALENDAR: return "consulta agenda";
+        case BOOT_TRACE_GITHUB: return "consulta GitHub";
+        default: return "desconhecida";
+    }
+}
+
+const char* nomeMotivoReset(esp_reset_reason_t reason) {
+    switch (reason) {
+        case ESP_RST_POWERON: return "energia ligada";
+        case ESP_RST_EXT: return "pino externo";
+        case ESP_RST_SW: return "software";
+        case ESP_RST_PANIC: return "PANIC";
+        case ESP_RST_INT_WDT: return "watchdog interrupcao";
+        case ESP_RST_TASK_WDT: return "watchdog tarefa";
+        case ESP_RST_WDT: return "watchdog";
+        case ESP_RST_DEEPSLEEP: return "deep sleep";
+        case ESP_RST_BROWNOUT: return "BROWNOUT";
+        case ESP_RST_SDIO: return "SDIO";
+        default: return "desconhecido";
+    }
+}
+
+const char* nomeStatusWifi(uint8_t status) {
+    switch (status) {
+        case WL_CONNECTED: return "conectado";
+        case WL_IDLE_STATUS: return "conectando";
+        case WL_NO_SSID_AVAIL: return "SSID ausente";
+        case WL_CONNECT_FAILED: return "falha de conexao";
+        case WL_CONNECTION_LOST: return "conexao perdida";
+        case WL_DISCONNECTED: return "desconectado";
+        default: return "indisponivel";
+    }
+}
+
+void registrarEtapaBoot(BootTraceStage stage) {
+    bootTraceStage = stage;
+    Serial.printf("[BOOT] etapa=%s (%u) t=%lu ms\n",
+                  nomeEtapaBoot(stage), static_cast<unsigned int>(stage),
+                  static_cast<unsigned long>(millis()));
+}
 
 void renderizarTela();
 
@@ -1650,7 +1730,26 @@ void atualizarIdadePelaBateria() {
 }
 
 void setup() {
+    const bool haviaBootAnterior = bootTraceMagic == BOOT_TRACE_MAGIC;
+    previousBootStage = haviaBootAnterior
+        ? bootTraceStage : BOOT_TRACE_NONE;
+    previousBootWifiStatus = haviaBootAnterior
+        ? bootTraceWifiStatus : 0xFF;
+    bootCountThisRun = haviaBootAnterior ? bootTraceCount + 1 : 1;
+    currentResetReason = esp_reset_reason();
+    bootTraceMagic = BOOT_TRACE_MAGIC;
+    bootTraceCount = bootCountThisRun;
+    bootTraceStage = BOOT_TRACE_SERIAL;
+    bootTraceWifiStatus = 0xFF;
+
     Serial.begin(115200);
+    Serial.printf("[BOOT] boot=%lu reset=%s (%d) etapa_anterior=%s wifi_anterior=%s\n",
+                  static_cast<unsigned long>(bootCountThisRun),
+                  nomeMotivoReset(currentResetReason),
+                  static_cast<int>(currentResetReason),
+                  nomeEtapaBoot(previousBootStage),
+                  nomeStatusWifi(previousBootWifiStatus));
+    registrarEtapaBoot(BOOT_TRACE_M5);
     auto cfg = M5.config();
     // O fallback padrão do M5Unified para ESP32-S3 é AtomS3Lite; isso
     // configura pinos de áudio errados se a detecção automática falhar.
@@ -1659,7 +1758,9 @@ void setup() {
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
     deviceCredentials.loadFromBuildConfig();
+    registrarEtapaBoot(BOOT_TRACE_WIFI_INIT);
     wifiSettings.begin();
+    registrarEtapaBoot(BOOT_TRACE_SETTINGS);
     systemSettings.begin();
     weatherSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
@@ -1708,12 +1809,14 @@ void setup() {
     ultimoPeriodoDoDia = static_cast<int8_t>(
         memoriaBuddy.getInt("time_part", -1));
     gerenciadorRotinas.add(rotinaBarulhoAmbiente);
+    registrarEtapaBoot(BOOT_TRACE_MIC);
     gerenciadorRotinas.begin();
     idadeBateriaAtual = BatteryAge::fromPercent(
         M5Cardputer.Power.getBatteryLevel());
     bateriaInicializada = idadeBateriaAtual != BATTERY_AGE_UNKNOWN;
     ultimaLeituraBateria = millis();
 
+    registrarEtapaBoot(BOOT_TRACE_DISPLAY);
     M5Cardputer.Display.setRotation(1);
     M5Cardputer.Display.setBrightness(systemSettings.brightness());
     atualizarAvisoEProgressoBuddy(millis());
@@ -1726,7 +1829,16 @@ void setup() {
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     M5Cardputer.Display.drawString("Iniciando sistema...", 58, 75);
-    delay(700);
+    M5Cardputer.Display.drawString(
+        String("Reset: ") + nomeMotivoReset(currentResetReason) +
+            " (" + String(static_cast<int>(currentResetReason)) + ")",
+        12, 94);
+    M5Cardputer.Display.drawString(
+        String("Etapa ant.: ") + nomeEtapaBoot(previousBootStage), 12, 107);
+    M5Cardputer.Display.drawString(
+        String("Wi-Fi ant.: ") + nomeStatusWifi(previousBootWifiStatus),
+        12, 120);
+    delay(1500);
 
     randomSeed(micros());
     ultimaReacaoIdle = millis();
@@ -1737,9 +1849,15 @@ void setup() {
                         : PHRASES_IRONY);
     stateMachine.setEstado(TELA_PRINCIPAL);
     renderizarTela();
+    registrarEtapaBoot(BOOT_TRACE_READY);
 }
 
 void loop() {
+    static bool primeiraVolta = true;
+    if (primeiraVolta) {
+        primeiraVolta = false;
+        registrarEtapaBoot(BOOT_TRACE_LOOP);
+    }
     M5Cardputer.update();
     if (stateMachine.getEstado() == TELA_USB_STORAGE) {
         const Keyboard_Class::KeysState keys = M5Cardputer.Keyboard.keysState();
@@ -1812,11 +1930,25 @@ void loop() {
     const EstadoTela telaAtualAudio = stateMachine.getEstado();
     rotinaBarulhoAmbiente.setCaptureAllowed(
         telaAtualAudio == TELA_PRINCIPAL || telaAtualAudio == TELA_RUIDO);
+    bootTraceStage = BOOT_TRACE_MIC;
     processarRotinas();
+    bootTraceStage = BOOT_TRACE_LOOP;
     processarCarinho(millis());
     atualizarIdadePelaBateria();
 
-    const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
+    const wl_status_t statusWifi = wifiSettings.status();
+    bootTraceWifiStatus = static_cast<uint8_t>(statusWifi);
+    bootTraceStage = statusWifi == WL_CONNECTED
+        ? BOOT_TRACE_WIFI_CONNECTED : BOOT_TRACE_WIFI_WAIT;
+    static uint8_t ultimoStatusWifiRegistrado = 0xFF;
+    if (ultimoStatusWifiRegistrado != bootTraceWifiStatus) {
+        ultimoStatusWifiRegistrado = bootTraceWifiStatus;
+        Serial.printf("[WIFI] status=%s (%u) t=%lu ms\n",
+                      nomeStatusWifi(bootTraceWifiStatus),
+                      static_cast<unsigned int>(bootTraceWifiStatus),
+                      static_cast<unsigned long>(millis()));
+    }
+    const bool wifiConectado = statusWifi == WL_CONNECTED;
     atualizarRotinaHorario(wifiConectado, millis());
     atualizarRelogioInicio();
     // Mantem cada volta do loop responsavel por, no maximo, um servico remoto.
@@ -1824,6 +1956,9 @@ void loop() {
     static uint8_t proximoServicoRemoto = 0;
     const uint8_t servicoRemotoDestaVolta = proximoServicoRemoto;
     proximoServicoRemoto = (proximoServicoRemoto + 1) % 3;
+    if (wifiConectado && servicoRemotoDestaVolta == 0) {
+        bootTraceStage = BOOT_TRACE_WEATHER;
+    }
     const bool climaAtualizado = weatherDisplay.update(
         weatherSettings.city(),
         wifiConectado && servicoRemotoDestaVolta == 0, millis());
@@ -1850,6 +1985,9 @@ void loop() {
         }
         assinaturaClimaAnterior = assinaturaClima;
     }
+    if (wifiConectado && servicoRemotoDestaVolta == 1) {
+        bootTraceStage = BOOT_TRACE_CALENDAR;
+    }
     googleCalendar.update(
         deviceCredentials.googleEndpoint(), deviceCredentials.googleKey(),
         calendarSettings.enabled(),
@@ -1863,6 +2001,7 @@ void loop() {
         servicoRemotoDestaVolta == 2 &&
         githubSettings.enabled() && githubSettings.configured() &&
         githubActivity.pollDue(millis(), githubSettings.intervalMinutes())) {
+        bootTraceStage = BOOT_TRACE_GITHUB;
         const bool micEstavaAtivo = rotinaBarulhoAmbiente.pauseForPlayback();
         GitHubUpdate atualizacaoGitHub;
         githubActivity.update(
