@@ -210,8 +210,10 @@ private:
 
         WiFiClientSecure client;
         client.setCACert(GOOGLE_CALENDAR_ROOT_CA);
+        client.setTimeout(1500);
         HTTPClient http;
-        http.setTimeout(10000);
+        http.setConnectTimeout(1500);
+        http.setTimeout(1500);
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
         if (!http.begin(client, url)) {
             lastError_ = "URL da Agenda invalida";
