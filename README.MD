@@ -56,6 +56,18 @@ O Cardputer não recebe a senha Google. Um Web App protegido por chave, hospedad
 
 A URL é pública, mas o endpoint só retorna eventos quando a chave confere. Trate essa chave como senha e regenere-a na propriedade do script se ela for exposta. O aviso cobre eventos com horário definido; eventos de dia inteiro não geram alerta.
 
+### GitHub / projetos
+
+O monitor consulta periodicamente a atividade da conta `Juliocardosod`, incluindo eventos privados, pedidos de revisão em PRs abertos e execuções recentes do GitHub Actions em todos os repositórios autorizados. Ele avisa sobre tarefas atribuídas, pedidos de revisão, revisões recebidas, PRs integrados, issues concluídas, versões publicadas e builds com falha. Cada marco pessoal de PR integrado, issue concluída ou release publicada concede 20 XP; uma sincronização pode conceder no máximo três recompensas. A primeira consulta cria uma linha de base e não recompensa atividade antiga.
+
+1. Em [GitHub Fine-grained personal access tokens](https://github.com/settings/personal-access-tokens/new), crie um token com **Repository access: All repositories** e validade definida. Selecione somente permissões de leitura: **Account permissions > Events: Read-only**, **Repository permissions > Actions: Read-only** e **Pull requests: Read-only**. **Metadata: Read-only** também é necessária para listar os repositórios e costuma vir pré-selecionada. Repositórios de organizações podem exigir aprovação do administrador. O GitHub mostra o token apenas na criação; guarde-o para digitá-lo no Cardputer.
+2. No Cardputer, abra **Menu > Configurações > Aplicativos > GitHub projetos**, escolha **Token: definir** e digite o token. A entrada fica oculta. O token é guardado em Preferences/NVS e não é gravado no código-fonte.
+3. Ative **Monitor**, ajuste o intervalo de 5 a 60 minutos (10 minutos por padrão) e escolha se deseja os avisos e o XP de projeto.
+
+O monitor consulta enquanto o Buddy está na tela principal. A primeira sincronização não gera avisos antigos. A API de atividade do GitHub pode atrasar eventos em até 6 horas; os checks de revisões pendentes e GitHub Actions são consultados diretamente.
+
+O token é somente de leitura, mas a memória flash do firmware não está configurada com criptografia. Alguém com acesso físico ao aparelho pode recuperá-lo; limite-o a essas permissões e revogue-o nas configurações do GitHub se perder o Cardputer.
+
 ### Diretorio do Projeto (`src/`)
 
 ```
@@ -64,6 +76,8 @@ src/
 include/
 ├── StateMachine.h                   # Estados e navegação da interface
 ├── KeyboardControls.h               # Compatibilidade entre mapas de teclas M5
+├── GitHubSettings.h                 # Token, intervalo e filtros do monitor GitHub
+├── GitHubActivity.h                 # Polling de eventos, PRs e GitHub Actions
 ├── routines/
 │   ├── Routine.h                    # Contrato e eventos das rotinas
 │   ├── RoutineManager.h             # Registro e atualização sem alocação dinâmica

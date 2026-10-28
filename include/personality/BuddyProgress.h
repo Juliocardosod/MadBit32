@@ -8,6 +8,7 @@ enum BuddyAction {
     BUDDY_ACTION_POMODORO,
     BUDDY_ACTION_TASK,
     BUDDY_ACTION_TUNER,
+    BUDDY_ACTION_GITHUB,
     BUDDY_ACTION_COUNT
 };
 
@@ -34,6 +35,11 @@ enum BuddyAchievement {
     BUDDY_ACHIEVEMENT_TUNER_100,
     BUDDY_ACHIEVEMENT_ALL_ACTIONS_1,
     BUDDY_ACHIEVEMENT_ALL_ACTIONS_5,
+    BUDDY_ACHIEVEMENT_GITHUB_1,
+    BUDDY_ACHIEVEMENT_GITHUB_5,
+    BUDDY_ACHIEVEMENT_GITHUB_20,
+    BUDDY_ACHIEVEMENT_GITHUB_50,
+    BUDDY_ACHIEVEMENT_GITHUB_100,
     BUDDY_ACHIEVEMENT_COUNT
 };
 
@@ -74,20 +80,30 @@ public:
     // Legacy-metrics restore: unlock milestones already reached without
     // granting their one-time bonus XP a second time.
     void restore(uint8_t level, uint16_t xp, uint32_t totalXp,
-                 const uint32_t actionCounts[BUDDY_ACTION_COUNT]) {
+                 const uint32_t actionCounts[4]) {
         restore(level, xp);
         totalXp_ = totalXp;
         if (!actionCounts) return;
-        for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
+        for (uint8_t i = 0; i < 4; ++i) {
             actionCounts_[i] = actionCounts[i];
         }
+        actionCounts_[BUDDY_ACTION_GITHUB] = 0;
         achievementMask_ = reachedAchievementsMask();
     }
 
     void restore(uint8_t level, uint16_t xp, uint32_t totalXp,
-                 const uint32_t actionCounts[BUDDY_ACTION_COUNT],
+                 const uint32_t actionCounts[4],
                  uint32_t achievementMask) {
         restore(level, xp, totalXp, actionCounts);
+        achievementMask_ = achievementMask & allAchievementsMask();
+    }
+
+    void restoreWithGitHub(uint8_t level, uint16_t xp, uint32_t totalXp,
+                           const uint32_t actionCounts[BUDDY_ACTION_COUNT],
+                           uint32_t achievementMask) {
+        restore(level, xp, totalXp, actionCounts);
+        actionCounts_[BUDDY_ACTION_GITHUB] = actionCounts
+            ? actionCounts[BUDDY_ACTION_GITHUB] : 0;
         achievementMask_ = achievementMask & allAchievementsMask();
     }
 
@@ -163,8 +179,11 @@ public:
     uint32_t achievementProgress(BuddyAchievement achievement) const {
         const uint8_t index = static_cast<uint8_t>(achievement);
         if (index >= BUDDY_ACHIEVEMENT_COUNT) return 0;
-        if (index < ACTION_ACHIEVEMENT_COUNT) {
+        if (isLegacyActionAchievement(index)) {
             return actionCounts_[index / MILESTONES_PER_ACTION];
+        }
+        if (isGitHubAchievement(index)) {
+            return actionCounts_[BUDDY_ACTION_GITHUB];
         }
 
         uint32_t progress = UINT32_MAX;
@@ -178,11 +197,14 @@ public:
             1, 5, 20, 50, 100
         };
         const uint8_t index = static_cast<uint8_t>(achievement);
-        if (index < ACTION_ACHIEVEMENT_COUNT) {
+        if (isLegacyActionAchievement(index)) {
             return thresholds[index % MILESTONES_PER_ACTION];
         }
         if (index == BUDDY_ACHIEVEMENT_ALL_ACTIONS_1) return 1;
         if (index == BUDDY_ACHIEVEMENT_ALL_ACTIONS_5) return 5;
+        if (isGitHubAchievement(index)) {
+            return thresholds[index - BUDDY_ACHIEVEMENT_GITHUB_1];
+        }
         return 0;
     }
     static uint16_t achievementBonusXp(BuddyAchievement achievement) {
@@ -190,11 +212,14 @@ public:
             10, 20, 50, 100, 250
         };
         const uint8_t index = static_cast<uint8_t>(achievement);
-        if (index < ACTION_ACHIEVEMENT_COUNT) {
+        if (isLegacyActionAchievement(index)) {
             return bonuses[index % MILESTONES_PER_ACTION];
         }
         if (index == BUDDY_ACHIEVEMENT_ALL_ACTIONS_1) return 40;
         if (index == BUDDY_ACHIEVEMENT_ALL_ACTIONS_5) return 100;
+        if (isGitHubAchievement(index)) {
+            return bonuses[index - BUDDY_ACHIEVEMENT_GITHUB_1];
+        }
         return 0;
     }
     static const char* achievementName(BuddyAchievement achievement) {
@@ -206,7 +231,8 @@ public:
             "Lista ativa", "Executor serial", "Mestre checklist",
             "Nota inicial", "Ouvido atento", "Afina na pratica",
             "Mestre das notas", "Rock afinado", "Versatil",
-            "Multiferramenta"
+            "Multiferramenta", "Projeto iniciado", "Projeto ativo",
+            "Construtor constante", "Dev dedicado", "Mestre dos projetos"
         };
         const uint8_t index = static_cast<uint8_t>(achievement);
         return index < BUDDY_ACHIEVEMENT_COUNT ? names[index] : "";
@@ -218,8 +244,9 @@ public:
 private:
     static const uint8_t MAX_LEVEL = 99;
     static const uint8_t MILESTONES_PER_ACTION = 5;
-    static const uint8_t ACTION_ACHIEVEMENT_COUNT =
-        BUDDY_ACTION_COUNT * MILESTONES_PER_ACTION;
+    // Os primeiros 20 indices pertencem as quatro acoes originais. Mantemos
+    // essa faixa fixa para preservar a mascara de conquistas ja salva em NVS.
+    static const uint8_t ACTION_ACHIEVEMENT_COUNT = 4 * MILESTONES_PER_ACTION;
 
     uint8_t level_;
     uint16_t xp_;
@@ -253,6 +280,7 @@ private:
             case BUDDY_ACTION_POMODORO: return 25;
             case BUDDY_ACTION_TASK: return 10;
             case BUDDY_ACTION_TUNER: return 15;
+            case BUDDY_ACTION_GITHUB: return 20;
             default: return 0;
         }
     }
@@ -262,21 +290,34 @@ private:
             case BUDDY_ACTION_POMODORO: return 1000UL;
             case BUDDY_ACTION_TASK: return 15000UL;
             case BUDDY_ACTION_TUNER: return 180000UL;
+            case BUDDY_ACTION_GITHUB: return 0;
             default: return UINT32_MAX;
         }
     }
     bool achievementReached(BuddyAchievement achievement) const {
         const uint8_t index = static_cast<uint8_t>(achievement);
         const uint32_t target = achievementThreshold(achievement);
-        if (index < ACTION_ACHIEVEMENT_COUNT) {
+        if (isLegacyActionAchievement(index)) {
             const BuddyAction action = static_cast<BuddyAction>(
                 index / MILESTONES_PER_ACTION);
             return actionCounts_[action] >= target;
+        }
+        if (isGitHubAchievement(index)) {
+            return actionCounts_[BUDDY_ACTION_GITHUB] >= target;
         }
         for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
             if (actionCounts_[i] < target) return false;
         }
         return target > 0;
+    }
+
+    static bool isLegacyActionAchievement(uint8_t index) {
+        return index < ACTION_ACHIEVEMENT_COUNT;
+    }
+
+    static bool isGitHubAchievement(uint8_t index) {
+        return index >= BUDDY_ACHIEVEMENT_GITHUB_1 &&
+               index <= BUDDY_ACHIEVEMENT_GITHUB_100;
     }
     uint32_t reachedAchievementsMask() const {
         uint32_t mask = 0;

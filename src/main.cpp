@@ -21,6 +21,8 @@
 #include "WeatherSettings.h"
 #include "CalendarConfig.h"
 #include "CalendarSettings.h"
+#include "GitHubSettings.h"
+#include "GitHubActivity.h"
 #include "UsbMassStorage.h"
 #include "WeatherDisplay.h"
 #include "GoogleCalendar.h"
@@ -36,10 +38,13 @@ WifiSettings wifiSettings;
 SystemSettings systemSettings;
 WeatherSettings weatherSettings;
 CalendarSettings calendarSettings;
+GitHubSettings githubSettings;
+GitHubActivity githubActivity;
 WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
 String mensagemEventoAgenda;
 String tituloEventoAgendaAtual;
+String eventoGitHubRecente;
 bool eventoAgendaEmCurso = false;
 bool tituloAgendaVisivel = false;
 uint32_t proximaAlternanciaAgenda = 0;
@@ -63,6 +68,7 @@ uint8_t categoriaConfiguracoesSelecionada = 0;
 UsbMassStorage usbMassStorage;
 bool usbStorageReady = false;
 uint8_t categoriaAppsSelecionada = 0;
+uint32_t revisaoTokenGitHubVista = 0;
 String avisoBuddyTitulo;
 String avisoBuddyDetalhe;
 uint16_t avisoBuddyCor = CYAN;
@@ -101,7 +107,7 @@ uint8_t paginaStatusSelecionada = 0;
 uint8_t indiceConquistaVisivel = 0;
 const uint8_t STATUS_CONQUISTAS_VISIVEIS = 5;
 const char* const CHAVES_ACOES_XP[BUDDY_ACTION_COUNT] = {
-    "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner"
+    "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner", "xp_github"
 };
 uint32_t pomodorosSalvos = 0;
 uint32_t afinacoesConfirmadasVistas = 0;
@@ -212,6 +218,40 @@ void concederXp(BuddyAction acao, uint32_t agora) {
         somProgressoPendente = true;
     }
     if (recompensa.leveledUp) {
+        persistirProgressoBuddy();
+        progressoBuddySujo = false;
+        ultimaGravacaoProgressoBuddy = agora;
+    }
+}
+
+void concederXpEmLote(BuddyAction acao, uint8_t quantidade, uint32_t agora) {
+    BuddyReward total = {};
+    bool concedeu = false;
+    for (uint8_t i = 0; i < quantidade; ++i) {
+        BuddyReward recompensa;
+        if (!progressoBuddy.award(acao, agora + i, recompensa)) continue;
+        concedeu = true;
+        total.xpGained += recompensa.xpGained;
+        total.bonusXp += recompensa.bonusXp;
+        total.level = recompensa.level;
+        total.achievementsUnlocked += recompensa.achievementsUnlocked;
+        total.unlockedAchievementMask |= recompensa.unlockedAchievementMask;
+        total.leveledUp = total.leveledUp || recompensa.leveledUp;
+    }
+    if (!concedeu) return;
+
+    progressoBuddySujo = true;
+    mostrarAvisoBuddy(total.achievementsUnlocked ? "MARCO!" : "GITHUB",
+                      String("+") + total.xpGained + " XP",
+                      total.achievementsUnlocked ? YELLOW : CYAN);
+    const BuddyArpeggio som = total.leveledUp
+        ? ARPEGGIO_LEVEL_UP : ARPEGGIO_XP;
+    if (!solicitarArpejo(som, agora) &&
+        stateMachine.getEstado() == TELA_AFINADOR) {
+        somProgressoEmFila = som;
+        somProgressoPendente = true;
+    }
+    if (total.leveledUp) {
         persistirProgressoBuddy();
         progressoBuddySujo = false;
         ultimaGravacaoProgressoBuddy = agora;
@@ -1012,7 +1052,7 @@ void desenharNavegacaoStatus() {
         : ", /: trocar tela   ESC: voltar", 120, 117);
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
     M5Cardputer.Display.drawRightString(
-        String(paginaStatusSelecionada + 1) + "/3", 228, 9);
+        String(paginaStatusSelecionada + 1) + "/4", 228, 9);
 }
 
 void renderizarStatusDiagnostico() {
@@ -1114,7 +1154,10 @@ void renderizarStatusXp() {
     M5Cardputer.Display.drawString(tarefas, 16, 89);
     M5Cardputer.Display.drawString(afinador, 126, 89);
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawString("Contadores iniciados nesta versao", 16, 104);
+    snprintf(linha, sizeof(linha), "Projetos +20: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_GITHUB)));
+    M5Cardputer.Display.drawString(linha, 16, 104);
     desenharNavegacaoStatus();
 }
 
@@ -1170,10 +1213,37 @@ void renderizarStatusConquistas() {
     desenharNavegacaoStatus();
 }
 
+void renderizarStatusGitHub() {
+    desenharMoldura("STATUS / GITHUB");
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawString(
+        String("Token: ") + (githubSettings.configured() ? "salvo" : "ausente"),
+        16, 31);
+    M5Cardputer.Display.drawString(
+        String("Monitor: ") + (githubSettings.enabled() ? "ligado" : "desligado"),
+        16, 46);
+    M5Cardputer.Display.drawString(
+        "Intervalo: " + String(githubSettings.intervalMinutes()) + " min",
+        16, 61);
+    String status = githubActivity.status();
+    if (status.length() > 31) status = status.substring(0, 28) + "...";
+    M5Cardputer.Display.setTextColor(CYAN, BLACK);
+    M5Cardputer.Display.drawString(status, 16, 77);
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    String ultimoEvento = eventoGitHubRecente.length() ? eventoGitHubRecente
+        : String("Sem marcos novos nesta sessao");
+    if (ultimoEvento.length() > 31) ultimoEvento = ultimoEvento.substring(0, 28) + "...";
+    M5Cardputer.Display.drawString(ultimoEvento, 16, 94);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString("A API pode atrasar ate 6 horas", 16, 107);
+    desenharNavegacaoStatus();
+}
+
 void renderizarStatus() {
     switch (paginaStatusSelecionada) {
         case 1: renderizarStatusXp(); break;
         case 2: renderizarStatusConquistas(); break;
+        case 3: renderizarStatusGitHub(); break;
         default:
             paginaStatusSelecionada = 0;
             renderizarStatusDiagnostico();
@@ -1212,8 +1282,8 @@ void renderizarConfiguracoesApps() {
     M5Cardputer.Display.setTextColor(YELLOW, BLACK);
     M5Cardputer.Display.drawString("APLICATIVOS", 12, 9);
     M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
-    const char* const apps[] = {"Clima", "Google Agenda"};
-    for (uint8_t row = 0; row < 2; ++row) {
+    const char* const apps[] = {"Clima", "Google Agenda", "GitHub projetos"};
+    for (uint8_t row = 0; row < 3; ++row) {
         const int y = 48 + row * 26;
         const bool selected = row == categoriaAppsSelecionada;
         if (selected) {
@@ -1231,6 +1301,7 @@ bool telaDeConfiguracoes(EstadoTela tela) {
     return tela == TELA_CONFIGURACOES || tela == TELA_CONFIG_REDE ||
            tela == TELA_CONFIG_SISTEMA || tela == TELA_CONFIG_APPS ||
            tela == TELA_CONFIG_CLIMA || tela == TELA_AGENDA ||
+           tela == TELA_CONFIG_GITHUB ||
            tela == TELA_USB_STORAGE;
 }
 
@@ -1340,6 +1411,9 @@ void renderizarTela() {
             break;
         case TELA_AGENDA:
             renderizarAgenda();
+            break;
+        case TELA_CONFIG_GITHUB:
+            githubSettings.draw(githubActivity.status());
             break;
         case TELA_USB_STORAGE:
             renderizarArmazenamentoUsb();
@@ -1591,6 +1665,9 @@ void setup() {
     weatherSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
+    githubSettings.begin();
+    githubActivity.begin();
+    revisaoTokenGitHubVista = githubSettings.tokenRevision();
     memoriaBuddy.begin("buddy_mem", false);
     const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
     const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
@@ -1603,7 +1680,7 @@ void setup() {
         }
         const uint32_t xpTotalSalvo = memoriaBuddy.getUInt("buddy_xp_all", 0);
         if (metricasV2Salvas) {
-            progressoBuddy.restore(
+            progressoBuddy.restoreWithGitHub(
                 nivelBuddySalvo, xpBuddySalvo, xpTotalSalvo, contagensAcoes,
                 memoriaBuddy.getUInt("buddy_ach_mask", 0));
         } else {
@@ -1771,6 +1848,59 @@ void loop() {
         GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
         calendarSettings.enabled(), wifiConectado,
         calendarSettings.intervalMinutes(), millis());
+    if (githubSettings.tokenRevision() != revisaoTokenGitHubVista) {
+        revisaoTokenGitHubVista = githubSettings.tokenRevision();
+        githubActivity.resetForNewToken();
+    }
+    if (stateMachine.getEstado() == TELA_PRINCIPAL && wifiConectado &&
+        githubSettings.enabled() && githubSettings.configured() &&
+        githubActivity.pollDue(millis(), githubSettings.intervalMinutes())) {
+        const bool micEstavaAtivo = rotinaBarulhoAmbiente.pauseForPlayback();
+        GitHubUpdate atualizacaoGitHub;
+        githubActivity.update(
+            githubSettings.token(), githubSettings.enabled(),
+            githubSettings.notificationsEnabled(), githubSettings.xpEnabled(),
+            wifiConectado, githubSettings.intervalMinutes(), millis(),
+            atualizacaoGitHub);
+        rotinaBarulhoAmbiente.resumeAfterPlayback(micEstavaAtivo);
+
+        if (atualizacaoGitHub.hasNotice) {
+            eventoGitHubRecente = atualizacaoGitHub.noticeTitle + " " +
+                                   atualizacaoGitHub.noticeDetail;
+        } else if (atualizacaoGitHub.completedMilestones) {
+            eventoGitHubRecente = "Marco de projeto contabilizado";
+        }
+
+        if (atualizacaoGitHub.completedMilestones) {
+            concederXpEmLote(BUDDY_ACTION_GITHUB,
+                             atualizacaoGitHub.completedMilestones, millis());
+            const bool buildFalhou = atualizacaoGitHub.hasNotice &&
+                                     atualizacaoGitHub.noticeTitle == "BUILD FALHOU";
+            escolherFace(buildFalhou ? FACE_CONFUSO : FACE_ORGULHOSO);
+            grupoFrasesAtual = PHRASES_DEV;
+            mostrarFalaTexto(buildFalhou
+                ? "Build falhou. Vamos domar esse bug."
+                : "Projeto avancando. Mais um riff de codigo.");
+            if (atualizacaoGitHub.hasNotice) {
+                mostrarAvisoBuddy(atualizacaoGitHub.noticeTitle,
+                    atualizacaoGitHub.noticeDetail,
+                    buildFalhou ? RED : CYAN, 5000UL);
+            }
+            renderizarTela();
+        } else if (atualizacaoGitHub.hasNotice &&
+                   githubSettings.notificationsEnabled()) {
+            const bool buildFalhou = atualizacaoGitHub.noticeTitle == "BUILD FALHOU";
+            mostrarAvisoBuddy(atualizacaoGitHub.noticeTitle,
+                              atualizacaoGitHub.noticeDetail,
+                              buildFalhou ? RED : CYAN, 5000UL);
+            escolherFace(buildFalhou ? FACE_CONFUSO : FACE_CURIOSO);
+            grupoFrasesAtual = PHRASES_DEV;
+            mostrarFalaTexto(buildFalhou
+                ? "Build falhou. Vamos domar esse bug."
+                : "O GitHub deixou um recado no projeto.");
+            renderizarTela();
+        }
+    }
     atualizarEstadoInternet(wifiConectado);
     memorizarDiaComAgenda();
     avisarProximoEvento(millis());
@@ -1788,6 +1918,7 @@ void loop() {
         if (wifiConectadoEstavel) {
             weatherDisplay.refreshAfterReconnect();
             googleCalendar.refreshAfterReconnect();
+            githubActivity.refreshAfterReconnect();
             mostrarAvisoBuddy("WI-FI", "CONECTADO", GREEN, 5000UL);
             somWifiEmFila = ARPEGGIO_WIFI_UP;
         } else {
@@ -1850,6 +1981,9 @@ void loop() {
             redesenhar = true;
         } else if (tela == TELA_CONFIG_CLIMA && weatherSettings.editing()) {
             weatherSettings.handle(teclas);
+            redesenhar = true;
+        } else if (tela == TELA_CONFIG_GITHUB && githubSettings.editing()) {
+            githubSettings.handle(teclas, keyUp, keyDown, keyLeft, keyRight);
             redesenhar = true;
         } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
@@ -1984,8 +2118,8 @@ void loop() {
                 }
             } else if (keyLeft || keyRight) {
                 paginaStatusSelecionada = keyLeft
-                    ? (paginaStatusSelecionada + 2) % 3
-                    : (paginaStatusSelecionada + 1) % 3;
+                    ? (paginaStatusSelecionada + 3) % 4
+                    : (paginaStatusSelecionada + 1) % 4;
                 redesenhar = true;
             }
         } else if (tela == TELA_CONFIGURACOES) {
@@ -2019,18 +2153,23 @@ void loop() {
         } else if (tela == TELA_CONFIG_APPS) {
             if (keyUp || keyDown) {
                 categoriaAppsSelecionada = keyUp
-                    ? (categoriaAppsSelecionada + 1) % 2
-                    : (categoriaAppsSelecionada + 1) % 2;
+                    ? (categoriaAppsSelecionada + 2) % 3
+                    : (categoriaAppsSelecionada + 1) % 3;
                 redesenhar = true;
             } else if (teclas.enter) {
-                stateMachine.abrirSubtela(categoriaAppsSelecionada == 0
-                    ? TELA_CONFIG_CLIMA : TELA_AGENDA);
+                const EstadoTela destino = categoriaAppsSelecionada == 0
+                    ? TELA_CONFIG_CLIMA : categoriaAppsSelecionada == 1
+                        ? TELA_AGENDA : TELA_CONFIG_GITHUB;
+                stateMachine.abrirSubtela(destino);
                 redesenhar = true;
             }
         } else if (tela == TELA_CONFIG_CLIMA) {
             redesenhar = weatherSettings.handle(teclas);
         } else if (tela == TELA_AGENDA) {
             redesenhar = calendarSettings.handle(
+                teclas, keyUp, keyDown, keyLeft, keyRight);
+        } else if (tela == TELA_CONFIG_GITHUB) {
+            redesenhar = githubSettings.handle(
                 teclas, keyUp, keyDown, keyLeft, keyRight);
         }
 
