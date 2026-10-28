@@ -8,3 +8,5 @@
 /madbit-github-credentials.ini
 /include/GoogleCalendarCredentials.local.h
 /include/GitHubCredentials.local.h
+GoogleCalendarCredentials.h
+GitHubCredentials.h
