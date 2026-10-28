@@ -38,7 +38,7 @@ public:
         M5Cardputer.Display.drawString(";/.: mover  ENTER ativa", 12, 99);
         M5Cardputer.Display.drawString(",/.: ajusta intervalo", 12, 112);
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawString("URL e chave: CalendarConfig.h", 12, 125);
+        M5Cardputer.Display.drawString("Credenciais: arquivo no microSD", 12, 125);
     }
 
     bool handle(const Keyboard_Class::KeysState& keys,

@@ -3,12 +3,6 @@
 
 #include <Arduino.h>
 
-// Configure a integracao da Agenda neste arquivo.
-// Cole aqui a URL /exec do Web App e o mesmo valor de CALENDAR_DEVICE_KEY
-// definido nas Script properties do Google Apps Script.
-static const char GOOGLE_CALENDAR_ENDPOINT[] = "[CREDENTIAL REMOVED]";
-static const char GOOGLE_CALENDAR_KEY[] = "[CREDENTIAL REMOVED]";
-
 // Ativa por padrao; o menu pode desativar. Intervalo: 1 a 60 min.
 static const bool GOOGLE_CALENDAR_ENABLED = true;
 static const uint8_t GOOGLE_CALENDAR_INTERVAL_MINUTES = 5;

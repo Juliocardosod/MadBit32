@@ -20,6 +20,7 @@
 #include "SystemSettings.h"
 #include "WeatherSettings.h"
 #include "CalendarConfig.h"
+#include "DeviceCredentials.h"
 #include "CalendarSettings.h"
 #include "GitHubSettings.h"
 #include "GitHubActivity.h"
@@ -38,6 +39,7 @@ WifiSettings wifiSettings;
 SystemSettings systemSettings;
 WeatherSettings weatherSettings;
 CalendarSettings calendarSettings;
+DeviceCredentials deviceCredentials;
 GitHubSettings githubSettings;
 GitHubActivity githubActivity;
 WeatherDisplay weatherDisplay;
@@ -1328,11 +1330,9 @@ void renderizarArmazenamentoUsb() {
 }
 
 void renderizarAgenda() {
-    const bool configurada = String(GOOGLE_CALENDAR_ENDPOINT).length() &&
-                             String(GOOGLE_CALENDAR_KEY).length();
     calendarSettings.draw(googleCalendar.statusMessage(
         calendarSettings.enabled(), wifiSettings.status() == WL_CONNECTED,
-        configurada));
+        deviceCredentials.googleCalendarConfigured()));
 }
 
 void renderizarEventosHoje() {
@@ -1344,8 +1344,7 @@ void renderizarEventosHoje() {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         String status = googleCalendar.statusMessage(
             calendarSettings.enabled(), wifiSettings.status() == WL_CONNECTED,
-            String(GOOGLE_CALENDAR_ENDPOINT).length() &&
-                String(GOOGLE_CALENDAR_KEY).length());
+            deviceCredentials.googleCalendarConfigured());
         if (status.length() > 30) status = status.substring(0, 27) + "...";
         M5Cardputer.Display.drawString(status, 16, 48);
     } else if (!googleCalendar.eventCount()) {
@@ -1440,8 +1439,7 @@ void renderizarTela() {
             const bool connected = WiFi.status() == WL_CONNECTED;
             const String agenda = googleCalendar.statusMessage(
                 calendarSettings.enabled(), connected,
-                String(GOOGLE_CALENDAR_ENDPOINT).length() &&
-                    String(GOOGLE_CALENDAR_KEY).length());
+                deviceCredentials.googleCalendarConfigured());
             NativeApps::drawNetworkDiagnostic(
                 connected, connected ? WiFi.SSID() : String(),
                 connected ? WiFi.RSSI() : 0,
@@ -1660,12 +1658,14 @@ void setup() {
     cfg.internal_mic = true;
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
+    deviceCredentials.loadFromSd();
     wifiSettings.begin();
     systemSettings.begin();
     weatherSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     githubSettings.begin();
+    githubSettings.setTokenFromFile(deviceCredentials.githubToken());
     githubActivity.begin();
     revisaoTokenGitHubVista = githubSettings.tokenRevision();
     memoriaBuddy.begin("buddy_mem", false);
@@ -1845,7 +1845,7 @@ void loop() {
         assinaturaClimaAnterior = assinaturaClima;
     }
     googleCalendar.update(
-        GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
+        deviceCredentials.googleEndpoint(), deviceCredentials.googleKey(),
         calendarSettings.enabled(), wifiConectado,
         calendarSettings.intervalMinutes(), millis());
     if (githubSettings.tokenRevision() != revisaoTokenGitHubVista) {
@@ -1981,9 +1981,6 @@ void loop() {
             redesenhar = true;
         } else if (tela == TELA_CONFIG_CLIMA && weatherSettings.editing()) {
             weatherSettings.handle(teclas);
-            redesenhar = true;
-        } else if (tela == TELA_CONFIG_GITHUB && githubSettings.editing()) {
-            githubSettings.handle(teclas, keyUp, keyDown, keyLeft, keyRight);
             redesenhar = true;
         } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
