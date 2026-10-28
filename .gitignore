@@ -4,3 +4,5 @@
 .vscode/launch.json
 .vscode/ipch
 /madbit-credentials.ini
+/madbit-google-credentials.ini
+/madbit-github-credentials.ini

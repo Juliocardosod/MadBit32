@@ -61,17 +61,24 @@ Google Agenda e GitHub leem as credenciais de um arquivo local no cartão. Elas 
 
 ### Criar o arquivo
 
-1. Copie [`madbit-credentials.example.ini`](madbit-credentials.example.ini) para a raiz do microSD.
-2. Renomeie a cópia para `madbit-credentials.ini`.
+1. Copie [`madbit-google-credentials.example.ini`](madbit-google-credentials.example.ini) para a raiz do microSD e renomeie para `madbit-google-credentials.ini`.
+2. Copie [`madbit-github-credentials.example.ini`](madbit-github-credentials.example.ini) para a raiz do microSD e renomeie para `madbit-github-credentials.ini`.
 3. Preencha os campos necessários, sem aspas e sem espaços antes ou depois do `=`:
 
 ```ini
 GOOGLE_CALENDAR_ENDPOINT=https://script.google.com/macros/s/SEU_DEPLOYMENT_ID/exec
 GOOGLE_CALENDAR_KEY=SUA_CHAVE_DO_APPS_SCRIPT
+```
+
+No arquivo `madbit-github-credentials.ini`, preencha:
+
+```ini
 GITHUB_TOKEN=SEU_FINE_GRAINED_TOKEN
 ```
 
-As linhas podem ser deixadas vazias se a integração correspondente não for usada. O firmware ignora linhas iniciadas por `#` ou `;`. Não coloque comentários no fim de uma linha com credencial. O arquivo é lido durante a inicialização; reinicie o Cardputer depois de criar ou alterar o arquivo.
+Cada integração lê somente o seu próprio arquivo. Os dois arquivos são opcionais; deixe de copiar o exemplo da integração que não usa. O firmware ignora linhas iniciadas por `#` ou `;`. Não coloque comentários no fim de uma linha com credencial. Os arquivos são lidos durante a inicialização; reinicie o Cardputer depois de criá-los ou alterá-los.
+
+Se você já usava `madbit-credentials.ini`, mova `GOOGLE_CALENDAR_ENDPOINT` e `GOOGLE_CALENDAR_KEY` para `madbit-google-credentials.ini`, e `GITHUB_TOKEN` para `madbit-github-credentials.ini`. O firmware novo não lê mais o arquivo combinado; apague-o do cartão depois da migração.
 
 O cartão também pode ser acessado pelo próprio Cardputer: abra **Menu > Configurações > Armazenamento USB**, copie o arquivo enquanto a unidade estiver conectada ao computador, ejete-a com segurança e só então saia da tela USB pelo atalho `` ` ``. O Cardputer reinicia e carrega as credenciais.
 
@@ -81,7 +88,7 @@ O cartão também pode ser acessado pelo próprio Cardputer: abra **Menu > Confi
 2. Em **Project Settings > Script properties**, crie `CALENDAR_DEVICE_KEY` com uma chave aleatória longa. Use somente letras e números e não a reutilize em outro serviço.
 3. Execute `authorizeCalendar` no editor e autorize a leitura do Google Agenda.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec` para `GOOGLE_CALENDAR_ENDPOINT`.
-5. Copie o mesmo valor de `CALENDAR_DEVICE_KEY` para `GOOGLE_CALENDAR_KEY` no arquivo do microSD. Atualize a implantação do Web App após alterações no script.
+5. Copie o mesmo valor de `CALENDAR_DEVICE_KEY` para `GOOGLE_CALENDAR_KEY` no arquivo `madbit-google-credentials.ini` do microSD. Atualize a implantação do Web App após alterações no script.
 6. No Cardputer, abra **Menu > Eventos de hoje** ou **Menu > Configurações > Aplicativos > Google Agenda** para ativar os avisos e ajustar o intervalo de consulta entre 1 e 60 minutos.
 
 A URL do Web App é pública; o script só deve retornar os eventos quando a chave informada confere. Eventos de dia inteiro aparecem na lista, mas não geram lembrete de horário.
@@ -91,12 +98,12 @@ O firmware valida o certificado HTTPS do Google Apps Script; a raiz pública de 
 
 1. Crie um [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) com validade definida.
 2. Escolha **All repositories** se quiser incluir todos os seus repositórios, inclusive privados. Selecione apenas permissões de leitura: **Account permissions > Events: Read-only** e **Repository permissions > Actions: Read-only** e **Pull requests: Read-only**. **Metadata: Read-only** também é necessária e normalmente já vem selecionada. Organizações podem exigir aprovação.
-3. Copie o token para `GITHUB_TOKEN` no arquivo do microSD. O GitHub só mostra o valor completo ao criá-lo.
+3. Copie o token para `GITHUB_TOKEN` no arquivo `madbit-github-credentials.ini` do microSD. O GitHub só mostra o valor completo ao criá-lo.
 4. No Cardputer, abra **Menu > Configurações > Aplicativos > GitHub projetos**. Ative o monitor, ajuste o intervalo entre 5 e 60 minutos e escolha se quer avisos e XP.
 
-O token é carregado para a memória durante o uso e não é salvo em Preferences/NVS. O firmware também remove o token salvo por versões anteriores. Se o arquivo ou o cartão for perdido, revogue o token no GitHub e troque a chave do Apps Script.
+O token do GitHub e a chave do Apps Script são carregados para a memória durante o uso e não são salvos em Preferences/NVS. O firmware também remove o token salvo por versões anteriores. Se um arquivo ou o cartão for perdido, revogue o token no GitHub e troque a chave do Apps Script.
 
-**O arquivo no microSD fica em texto simples.** Qualquer pessoa com acesso ao cartão — inclusive pelo modo Armazenamento USB — pode copiar as credenciais. Use tokens individuais, somente de leitura e com prazo de validade; não compartilhe o arquivo nem o adicione ao Git. `.gitignore` já exclui `madbit-credentials.ini` na raiz do projeto.
+**Os arquivos no microSD ficam em texto simples.** Qualquer pessoa com acesso ao cartão — inclusive pelo modo Armazenamento USB — pode copiar as credenciais. Use tokens individuais, somente de leitura e com prazo de validade; não compartilhe os arquivos nem os adicione ao Git. `.gitignore` exclui os nomes dos arquivos reais; os exemplos versionados contêm somente campos vazios.
 
 > **Antes de tornar o repositório público:** uma versão anterior continha uma chave do Apps Script no código. A remoção do arquivo atual não apaga commits antigos. Revogue e substitua essa chave antes de publicar; depois, avalie a limpeza do histórico Git para não distribuir o valor antigo.
 

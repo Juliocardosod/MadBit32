@@ -7,7 +7,12 @@
 
 class DeviceCredentials {
 public:
-    static const char* filePath() { return "/madbit-credentials.ini"; }
+    static const char* googleFilePath() {
+        return "/madbit-google-credentials.ini";
+    }
+    static const char* githubFilePath() {
+        return "/madbit-github-credentials.ini";
+    }
 
     bool loadFromSd() {
         googleEndpoint_ = "";
@@ -19,19 +24,8 @@ public:
             return false;
         }
 
-        File file = SD.open(filePath(), FILE_READ);
-        if (!file || file.size() > MAX_FILE_SIZE) {
-            if (file) file.close();
-            SD.end();
-            SPI.end();
-            return false;
-        }
-
-        while (file.available()) {
-            String line = file.readStringUntil('\n');
-            parseLine(line);
-        }
-        file.close();
+        const bool googleLoaded = loadFile(googleFilePath(), true);
+        const bool githubLoaded = loadFile(githubFilePath(), false);
         SD.end();
         SPI.end();
 
@@ -50,7 +44,7 @@ public:
             githubToken_ = "";
         }
 
-        return true;
+        return googleLoaded || githubLoaded;
     }
 
     const String& googleEndpoint() const { return googleEndpoint_; }
@@ -74,6 +68,22 @@ private:
     String googleEndpoint_;
     String googleKey_;
     String githubToken_;
+
+    bool loadFile(const char* path, bool googleFile) {
+        File file = SD.open(path, FILE_READ);
+        if (!file || file.size() > MAX_FILE_SIZE) {
+            if (file) file.close();
+            return false;
+        }
+
+        while (file.available()) {
+            String line = file.readStringUntil('\n');
+            parseLine(line, googleFile);
+        }
+        file.close();
+        return true;
+    }
+
     static bool isSingleLineValue(const String& value) {
         for (size_t i = 0; i < value.length(); ++i) {
             const char character = value[i];
@@ -94,7 +104,7 @@ private:
         return true;
     }
 
-    void parseLine(String& line) {
+    void parseLine(String& line, bool googleFile) {
         line.trim();
         if (!line.length() || line[0] == '#' || line[0] == ';') return;
 
@@ -107,11 +117,11 @@ private:
         name.toUpperCase();
         value.trim();
 
-        if (name == "GOOGLE_CALENDAR_ENDPOINT") {
+        if (googleFile && name == "GOOGLE_CALENDAR_ENDPOINT") {
             googleEndpoint_ = value;
-        } else if (name == "GOOGLE_CALENDAR_KEY") {
+        } else if (googleFile && name == "GOOGLE_CALENDAR_KEY") {
             googleKey_ = value;
-        } else if (name == "GITHUB_TOKEN") {
+        } else if (!googleFile && name == "GITHUB_TOKEN") {
             githubToken_ = value;
         }
     }
