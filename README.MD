@@ -99,7 +99,7 @@ O firmware valida o certificado HTTPS do Google Apps Script; a raiz pública de 
 3. Copie o token para `MADBIT_GITHUB_TOKEN` em `include/GitHubCredentials.local.h`. O GitHub só mostra o valor completo ao criá-lo.
 4. No Cardputer, abra **Menu > Configurações > Aplicativos > GitHub projetos**. Ative o monitor, ajuste o intervalo entre 5 e 60 minutos e escolha se quer avisos e XP.
 
-As credenciais ficam apenas na imagem compilada e na memória durante o uso; não são gravadas em Preferences/NVS. `.gitignore` exclui os arquivos `.local.h`; confira `git status` antes de fazer commit. Use tokens individuais, somente de leitura e com prazo de validade.
+As credenciais ficam nos arquivos `.local.h` da máquina de build e são incorporadas à imagem; o firmware as mantém em memória durante o uso, sem gravá-las em Preferences/NVS. `.gitignore` exclui esses arquivos; confira `git status` antes de fazer commit. Use tokens individuais, somente de leitura e com prazo de validade.
 
 Não use o seu `.bin` pessoal em releases compartilhadas. O build do GitHub Actions não recebe os arquivos `.local.h`, portanto gera firmware sem as credenciais privadas; cada usuário pode compilar sua própria imagem local com suas chaves.
 
