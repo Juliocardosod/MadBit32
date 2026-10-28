@@ -1658,14 +1658,14 @@ void setup() {
     cfg.internal_mic = true;
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
-    deviceCredentials.loadFromSd();
+    deviceCredentials.loadFromBuildConfig();
     wifiSettings.begin();
     systemSettings.begin();
     weatherSettings.begin();
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     githubSettings.begin();
-    githubSettings.setTokenFromFile(deviceCredentials.githubToken());
+    githubSettings.setTokenFromBuildConfig(deviceCredentials.githubToken());
     githubActivity.begin();
     revisaoTokenGitHubVista = githubSettings.tokenRevision();
     memoriaBuddy.begin("buddy_mem", false);

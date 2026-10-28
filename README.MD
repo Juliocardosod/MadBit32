@@ -55,32 +55,30 @@ Marcos pessoais de PR integrado, issue concluída ou release publicada concedem 
 
 Atalhos específicos aparecem no rodapé de cada aplicativo. No Pomodoro, `P` pausa/retoma e `R` reinicia. No afinador, a rotina de monitoramento de ruído pausa enquanto o app usa o microfone.
 
-## Credenciais no microSD
+## Credenciais compiladas no firmware
 
-Google Agenda e GitHub leem as credenciais de um arquivo local no cartão. Elas não são definidas no código-fonte nem embutidas no build.
+Google Agenda e GitHub usam arquivos locais separados, lidos durante a compilação. Os modelos `.example.h` são versionados e têm valores vazios; os arquivos `.local.h` contêm as credenciais reais e são ignorados pelo Git.
 
-### Criar o arquivo
+1. Copie [`include/GoogleCalendarCredentials.example.h`](include/GoogleCalendarCredentials.example.h) para `include/GoogleCalendarCredentials.local.h`.
+2. Copie [`include/GitHubCredentials.example.h`](include/GitHubCredentials.example.h) para `include/GitHubCredentials.local.h`.
+3. Preencha as macros nos arquivos locais, mantendo as aspas:
 
-1. Copie [`madbit-google-credentials.example.ini`](madbit-google-credentials.example.ini) para a raiz do microSD e renomeie para `madbit-google-credentials.ini`.
-2. Copie [`madbit-github-credentials.example.ini`](madbit-github-credentials.example.ini) para a raiz do microSD e renomeie para `madbit-github-credentials.ini`.
-3. Preencha os campos necessários, sem aspas e sem espaços antes ou depois do `=`:
-
-```ini
-GOOGLE_CALENDAR_ENDPOINT=https://script.google.com/macros/s/SEU_DEPLOYMENT_ID/exec
-GOOGLE_CALENDAR_KEY=SUA_CHAVE_DO_APPS_SCRIPT
+```cpp
+#define MADBIT_GOOGLE_CALENDAR_ENDPOINT "https://script.google.com/macros/s/SEU_DEPLOYMENT_ID/exec"
+#define MADBIT_GOOGLE_CALENDAR_KEY "SUA_CHAVE_DO_APPS_SCRIPT"
 ```
 
-No arquivo `madbit-github-credentials.ini`, preencha:
+No arquivo `include/GitHubCredentials.local.h`:
 
-```ini
-GITHUB_TOKEN=SEU_FINE_GRAINED_TOKEN
+```cpp
+#define MADBIT_GITHUB_TOKEN "SEU_FINE_GRAINED_TOKEN"
 ```
 
-Cada integração lê somente o seu próprio arquivo. Os dois arquivos são opcionais; deixe de copiar o exemplo da integração que não usa. O firmware ignora linhas iniciadas por `#` ou `;`. Não coloque comentários no fim de uma linha com credencial. Os arquivos são lidos durante a inicialização; reinicie o Cardputer depois de criá-los ou alterá-los.
+Depois, compile e grave novamente com `pio run` e `pio run --target upload`. Sem os arquivos `.local.h`, o firmware compila usando os exemplos vazios, e essas integrações aparecem como não configuradas. Não é necessário inserir nem acessar um cartão microSD para usar Agenda ou GitHub.
 
-Se você já usava `madbit-credentials.ini`, mova `GOOGLE_CALENDAR_ENDPOINT` e `GOOGLE_CALENDAR_KEY` para `madbit-google-credentials.ini`, e `GITHUB_TOKEN` para `madbit-github-credentials.ini`. O firmware novo não lê mais o arquivo combinado; apague-o do cartão depois da migração.
+As credenciais reais não entram no Git, mas são incorporadas ao `.bin` gerado com os arquivos locais. Qualquer pessoa que obtenha esse binário pode tentar extraí-las. **Não publique nem compartilhe um firmware compilado com suas credenciais pessoais.** O CI público usa os modelos vazios, desde que os arquivos `.local.h` não sejam adicionados ao repositório.
 
-O cartão também pode ser acessado pelo próprio Cardputer: abra **Menu > Configurações > Armazenamento USB**, copie o arquivo enquanto a unidade estiver conectada ao computador, ejete-a com segurança e só então saia da tela USB pelo atalho `` ` ``. O Cardputer reinicia e carrega as credenciais.
+Se você ainda tem os arquivos `madbit-credentials.ini`, `madbit-google-credentials.ini` ou `madbit-github-credentials.ini` no cartão, copie os valores para os respectivos `.local.h`, recompile e grave o firmware. O firmware não lê mais esses arquivos do cartão.
 
 ### Google Agenda
 
@@ -88,7 +86,7 @@ O cartão também pode ser acessado pelo próprio Cardputer: abra **Menu > Confi
 2. Em **Project Settings > Script properties**, crie `CALENDAR_DEVICE_KEY` com uma chave aleatória longa. Use somente letras e números e não a reutilize em outro serviço.
 3. Execute `authorizeCalendar` no editor e autorize a leitura do Google Agenda.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec` para `GOOGLE_CALENDAR_ENDPOINT`.
-5. Copie o mesmo valor de `CALENDAR_DEVICE_KEY` para `GOOGLE_CALENDAR_KEY` no arquivo `madbit-google-credentials.ini` do microSD. Atualize a implantação do Web App após alterações no script.
+5. Copie o mesmo valor de `CALENDAR_DEVICE_KEY` para `MADBIT_GOOGLE_CALENDAR_KEY` em `include/GoogleCalendarCredentials.local.h`. Configure também `MADBIT_GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec`. Atualize a implantação do Web App após alterações no script.
 6. No Cardputer, abra **Menu > Eventos de hoje** ou **Menu > Configurações > Aplicativos > Google Agenda** para ativar os avisos e ajustar o intervalo de consulta entre 1 e 60 minutos.
 
 A URL do Web App é pública; o script só deve retornar os eventos quando a chave informada confere. Eventos de dia inteiro aparecem na lista, mas não geram lembrete de horário.
@@ -97,24 +95,24 @@ O firmware valida o certificado HTTPS do Google Apps Script; a raiz pública de 
 ### GitHub e repositórios privados
 
 1. Crie um [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) com validade definida.
-2. Escolha **All repositories** se quiser incluir todos os seus repositórios, inclusive privados. Selecione apenas permissões de leitura: **Account permissions > Events: Read-only** e **Repository permissions > Actions: Read-only** e **Pull requests: Read-only**. **Metadata: Read-only** também é necessária e normalmente já vem selecionada. Organizações podem exigir aprovação.
-3. Copie o token para `GITHUB_TOKEN` no arquivo `madbit-github-credentials.ini` do microSD. O GitHub só mostra o valor completo ao criá-lo.
+2. Escolha **All repositories** se quiser incluir todos os seus repositórios, inclusive privados. Selecione apenas permissões de leitura: **Account permissions > Events: Read-only** e **Repository permissions > Actions: Read-only**, **Contents: Read-only** e **Pull requests: Read-only**. **Metadata: Read-only** também é necessária e normalmente já vem selecionada. Organizações podem exigir aprovação.
+3. Copie o token para `MADBIT_GITHUB_TOKEN` em `include/GitHubCredentials.local.h`. O GitHub só mostra o valor completo ao criá-lo.
 4. No Cardputer, abra **Menu > Configurações > Aplicativos > GitHub projetos**. Ative o monitor, ajuste o intervalo entre 5 e 60 minutos e escolha se quer avisos e XP.
 
-O token do GitHub e a chave do Apps Script são carregados para a memória durante o uso e não são salvos em Preferences/NVS. O firmware também remove o token salvo por versões anteriores. Se um arquivo ou o cartão for perdido, revogue o token no GitHub e troque a chave do Apps Script.
+As credenciais ficam apenas na imagem compilada e na memória durante o uso; não são gravadas em Preferences/NVS. `.gitignore` exclui os arquivos `.local.h`; confira `git status` antes de fazer commit. Use tokens individuais, somente de leitura e com prazo de validade.
 
-**Os arquivos no microSD ficam em texto simples.** Qualquer pessoa com acesso ao cartão — inclusive pelo modo Armazenamento USB — pode copiar as credenciais. Use tokens individuais, somente de leitura e com prazo de validade; não compartilhe os arquivos nem os adicione ao Git. `.gitignore` exclui os nomes dos arquivos reais; os exemplos versionados contêm somente campos vazios.
+Não use o seu `.bin` pessoal em releases compartilhadas. O build do GitHub Actions não recebe os arquivos `.local.h`, portanto gera firmware sem as credenciais privadas; cada usuário pode compilar sua própria imagem local com suas chaves.
 
 > **Antes de tornar o repositório público:** uma versão anterior continha uma chave do Apps Script no código. A remoção do arquivo atual não apaga commits antigos. Revogue e substitua essa chave antes de publicar; depois, avalie a limpeza do histórico Git para não distribuir o valor antigo.
 
-As credenciais de Wi-Fi são independentes desse arquivo e continuam armazenadas localmente em NVS. O firmware atual não configura criptografia de flash/NVS; acesso físico ao aparelho pode expor dados locais.
+As credenciais de Wi-Fi são independentes e continuam armazenadas localmente em NVS. O firmware atual não configura criptografia de flash/NVS; acesso físico ao aparelho pode expor dados locais.
 
 ## Hardware e dependências
 
 - M5Stack Cardputer V1/V1.1, com Stamp-S3/ESP32-S3, display ST7789 de 240 x 135, microfone, alto-falante, teclado e microSD.
 - PlatformIO, framework Arduino e placa `m5stack-cardputer`.
 - Bibliotecas: M5Cardputer, ArduinoJson, NimBLE-Arduino e ESP8266Audio.
-- Cartão microSD formatado e funcional para usar Google Agenda ou GitHub.
+- O cartão microSD é opcional para Google Agenda e GitHub; ele continua sendo usado pelo recurso de armazenamento USB.
 
 O Cardputer compartilha recursos de áudio entre microfone e alto-falante. O firmware encerra a captura antes de usar o I2S para áudio e a retoma ao terminar. A sensibilidade do monitor de ruído pode variar conforme o ambiente e a unidade.
 
@@ -131,7 +129,8 @@ O workflow do GitHub Actions compila o firmware em pull requests para `main`. **
 
 ```text
 src/main.cpp                    Loop principal, telas e teclado
-include/DeviceCredentials.h     Leitura das credenciais no microSD
+include/DeviceCredentials.h     Validação das credenciais locais de compilação
+include/*Credentials.example.h  Modelos versionados sem segredos
 include/CalendarConfig.h        Valores padrão de ativação e intervalo da agenda
 include/GoogleCalendar.h        Integração com a agenda
 include/CalendarSettings.h      Ativação e intervalo da agenda
@@ -153,7 +152,7 @@ test_host/                      Testes host existentes
 
 - O afinador é monofônico e pode errar com acordes ou ruído alto.
 - Os níveis de silêncio e ruído podem precisar de calibração no ambiente.
-- A sincronização do Google Agenda depende de Wi-Fi, internet, horário NTP e configuração válida no microSD.
+- A sincronização do Google Agenda depende de Wi-Fi, internet, horário NTP e configuração válida no build local.
 - O scanner BLE só lista dispositivos próximos; ele não duplica notificações do celular.
 - O microSD compartilhado por USB pode ser removido ou editado pelo computador. Sempre ejete com segurança.
 - Não há atualização OTA no firmware atual.

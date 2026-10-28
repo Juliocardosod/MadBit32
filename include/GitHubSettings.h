@@ -13,8 +13,8 @@ public:
 
     void begin() {
         preferences_.begin("madbit", false);
-        // Remove tokens saved by older firmware; credentials now come only
-        // from the user-provided microSD file.
+        // Remove tokens saved by older firmware; the token is supplied by the
+        // local build configuration and is never persisted in Preferences.
         if (preferences_.isKey("gh_token")) preferences_.remove("gh_token");
         enabled_ = preferences_.getBool("gh_enabled", true);
         notificationsEnabled_ = preferences_.getBool("gh_notices", true);
@@ -26,7 +26,7 @@ public:
         }
     }
 
-    void setTokenFromFile(const String& token) {
+    void setTokenFromBuildConfig(const String& token) {
         token_ = token;
         const uint32_t fingerprint = tokenFingerprint(token_);
         if (preferences_.getUInt("gh_token_fp", 0) != fingerprint) {
@@ -40,7 +40,7 @@ public:
         drawFrame("GITHUB / PROJETOS");
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
 
-        drawRow(0, String("Token no SD: ") +
+        drawRow(0, String("Token: ") +
                      (token_.length() ? "configurado" : "ausente"));
         drawRow(1, String("Monitor: ") + (enabled_ ? "ligado" : "desligado"));
         drawRow(2, "Intervalo: " + String(intervalMinutes_) + " min");

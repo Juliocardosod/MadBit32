@@ -174,7 +174,7 @@ public:
         lastAttempt_ = 0;
     }
     String statusMessage(bool enabled, bool connected, bool configured) const {
-        if (!configured) return "Falta URL/chave no arquivo do SD";
+        if (!configured) return "Falta URL/chave na configuracao do build";
         if (!enabled) return "Agenda desativada no menu";
         if (!connected) return "Wi-Fi desconectado";
         if (fetched_) return "Agenda sincronizada; veja Eventos de hoje";
