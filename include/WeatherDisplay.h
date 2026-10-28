@@ -23,7 +23,8 @@ class WeatherDisplay {
 public:
     WeatherDisplay() : temperatureC_(NAN), lastAttempt_(0), attempted_(false),
                        icon_(WEATHER_ICON_UNKNOWN), isDay_(true),
-                       coordinatesReady_(false), latitude_(0), longitude_(0),
+                       coordinatesReady_(false), conditionsPending_(false),
+                       latitude_(0), longitude_(0),
                        internetStatusKnown_(false), internetReachable_(false),
                        internetCheckAt_(0) {}
 
@@ -34,19 +35,26 @@ public:
             temperatureC_ = NAN;
             icon_ = WEATHER_ICON_UNKNOWN;
             coordinatesReady_ = false;
+            conditionsPending_ = false;
             lastError_ = "";
         }
         if (!connected || !city.length()) return false;
         const uint32_t retryInterval = hasTemperature()
             ? 15UL * 60UL * 1000UL : 60000UL;
-        if (attempted_ && now - lastAttempt_ < retryInterval) return false;
-        attempted_ = true;
-        lastAttempt_ = now;
-
         if (!coordinatesReady_) {
+            if (attempted_ && now - lastAttempt_ < retryInterval) return false;
+            attempted_ = true;
+            lastAttempt_ = now;
             if (!coordinates(city, latitude_, longitude_)) return true;
             coordinatesReady_ = true;
+            conditionsPending_ = true;
+            return false;
         }
+        if (!conditionsPending_ && attempted_ &&
+            now - lastAttempt_ < retryInterval) return false;
+        attempted_ = true;
+        lastAttempt_ = now;
+        conditionsPending_ = false;
         float temperature;
         uint8_t code;
         bool isDay;
@@ -65,7 +73,10 @@ public:
     bool internetStatusKnown() const { return internetStatusKnown_; }
     bool internetReachable() const { return internetReachable_; }
     uint32_t internetCheckAt() const { return internetCheckAt_; }
-    void refreshAfterReconnect() { attempted_ = false; }
+    void refreshAfterReconnect() {
+        attempted_ = false;
+        conditionsPending_ = coordinatesReady_;
+    }
     String statusText(bool connected) const {
         if (!connected) return "Wi-Fi desconectado";
         if (hasTemperature()) return "Atualizado";
@@ -80,6 +91,7 @@ private:
     WeatherIcon icon_;
     bool isDay_;
     bool coordinatesReady_;
+    bool conditionsPending_;
     float latitude_;
     float longitude_;
     String lastError_;
@@ -115,9 +127,10 @@ private:
     bool getJson(const String& url, DynamicJsonDocument& document) {
         WiFiClientSecure client;
         client.setInsecure();
+        client.setTimeout(1500);
         HTTPClient http;
-        http.setConnectTimeout(10000);
-        http.setTimeout(10000);
+        http.setConnectTimeout(1500);
+        http.setTimeout(1500);
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
         if (!http.begin(client, url)) {
             Serial.println("[clima] Nao foi possivel iniciar HTTPS");

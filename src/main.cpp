@@ -1819,8 +1819,14 @@ void loop() {
     const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
     atualizarRotinaHorario(wifiConectado, millis());
     atualizarRelogioInicio();
+    // Mantem cada volta do loop responsavel por, no maximo, um servico remoto.
+    // Assim uma sincronizacao lenta nao soma seus timeouts com os outros GETs.
+    static uint8_t proximoServicoRemoto = 0;
+    const uint8_t servicoRemotoDestaVolta = proximoServicoRemoto;
+    proximoServicoRemoto = (proximoServicoRemoto + 1) % 3;
     const bool climaAtualizado = weatherDisplay.update(
-        weatherSettings.city(), wifiConectado, millis());
+        weatherSettings.city(),
+        wifiConectado && servicoRemotoDestaVolta == 0, millis());
     static int assinaturaClimaAnterior = -1;
     bool climaMudouDeVerdade = false;
     if (climaAtualizado && weatherDisplay.hasTemperature()) {
@@ -1846,13 +1852,15 @@ void loop() {
     }
     googleCalendar.update(
         deviceCredentials.googleEndpoint(), deviceCredentials.googleKey(),
-        calendarSettings.enabled(), wifiConectado,
+        calendarSettings.enabled(),
+        wifiConectado && servicoRemotoDestaVolta == 1,
         calendarSettings.intervalMinutes(), millis());
     if (githubSettings.tokenRevision() != revisaoTokenGitHubVista) {
         revisaoTokenGitHubVista = githubSettings.tokenRevision();
         githubActivity.resetForNewToken();
     }
     if (stateMachine.getEstado() == TELA_PRINCIPAL && wifiConectado &&
+        servicoRemotoDestaVolta == 2 &&
         githubSettings.enabled() && githubSettings.configured() &&
         githubActivity.pollDue(millis(), githubSettings.intervalMinutes())) {
         const bool micEstavaAtivo = rotinaBarulhoAmbiente.pauseForPlayback();
