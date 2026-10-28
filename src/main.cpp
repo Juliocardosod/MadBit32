@@ -98,6 +98,8 @@ PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
 Preferences memoriaBuddy;
 BuddyProgress progressoBuddy;
 uint8_t paginaStatusSelecionada = 0;
+uint8_t indiceConquistaVisivel = 0;
+const uint8_t STATUS_CONQUISTAS_VISIVEIS = 5;
 const char* const CHAVES_ACOES_XP[BUDDY_ACTION_COUNT] = {
     "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner"
 };
@@ -182,7 +184,9 @@ void persistirProgressoBuddy() {
         memoriaBuddy.putUInt(CHAVES_ACOES_XP[i],
             progressoBuddy.actionCount(static_cast<BuddyAction>(i)));
     }
+    memoriaBuddy.putUInt("buddy_ach_mask", progressoBuddy.achievementMask());
     memoriaBuddy.putBool("buddy_stats_v1", true);
+    memoriaBuddy.putBool("buddy_stats_v2", true);
 }
 
 void concederXp(BuddyAction acao, uint32_t agora) {
@@ -190,11 +194,16 @@ void concederXp(BuddyAction acao, uint32_t agora) {
     if (!progressoBuddy.award(acao, agora, recompensa)) return;
 
     progressoBuddySujo = true;
-    mostrarAvisoBuddy(recompensa.leveledUp ? "+LV" : "+XP",
-                      recompensa.leveledUp
-                          ? String("LV ") + recompensa.level
-                          : String("+") + recompensa.xpGained + " XP",
-                      recompensa.leveledUp ? YELLOW : CYAN);
+    if (recompensa.achievementsUnlocked) {
+        mostrarAvisoBuddy("MARCO!",
+                          String("+") + recompensa.bonusXp + " XP", YELLOW);
+    } else {
+        mostrarAvisoBuddy(recompensa.leveledUp ? "+LV" : "+XP",
+                          recompensa.leveledUp
+                              ? String("LV ") + recompensa.level
+                              : String("+") + recompensa.xpGained + " XP",
+                          recompensa.leveledUp ? YELLOW : CYAN);
+    }
     const BuddyArpeggio som = recompensa.leveledUp
         ? ARPEGGIO_LEVEL_UP : ARPEGGIO_XP;
     if (!solicitarArpejo(som, agora) &&
@@ -998,8 +1007,9 @@ void renderizarMenu() {
 
 void desenharNavegacaoStatus() {
     M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        " , / : trocar tela   ESC: voltar", 120, 117);
+    M5Cardputer.Display.drawCenterString(paginaStatusSelecionada == 2
+        ? ";/. lista   ,/ telas   ESC voltar"
+        : ", /: trocar tela   ESC: voltar", 120, 117);
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
     M5Cardputer.Display.drawRightString(
         String(paginaStatusSelecionada + 1) + "/3", 228, 9);
@@ -1118,20 +1128,44 @@ void renderizarStatusConquistas() {
              static_cast<unsigned int>(BUDDY_ACHIEVEMENT_COUNT));
     M5Cardputer.Display.drawString(titulo, 16, 28);
 
-    static const char* const nomes[BUDDY_ACHIEVEMENT_COUNT] = {
-        "Primeiro carinho", "Primeiro foco concluido", "Primeira tarefa",
-        "Primeira nota afinada", "Versatil: usou as 4 acoes"
-    };
-    for (uint8_t i = 0; i < BUDDY_ACHIEVEMENT_COUNT; ++i) {
+    uint8_t indiceFinal = indiceConquistaVisivel +
+                          STATUS_CONQUISTAS_VISIVEIS;
+    if (indiceFinal > BUDDY_ACHIEVEMENT_COUNT) {
+        indiceFinal = BUDDY_ACHIEVEMENT_COUNT;
+    }
+    char intervalo[12];
+    snprintf(intervalo, sizeof(intervalo), "%u-%u/%u",
+             static_cast<unsigned int>(indiceConquistaVisivel + 1),
+             static_cast<unsigned int>(indiceFinal),
+             static_cast<unsigned int>(BUDDY_ACHIEVEMENT_COUNT));
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(intervalo, 226, 28);
+
+    for (uint8_t i = indiceConquistaVisivel; i < indiceFinal; ++i) {
+        const BuddyAchievement conquista = static_cast<BuddyAchievement>(i);
         const bool desbloqueada = progressoBuddy.achievementUnlocked(
-            static_cast<BuddyAchievement>(i));
-        const int y = 44 + i * 14;
+            conquista);
+        const int y = 43 + (i - indiceConquistaVisivel) * 14;
         M5Cardputer.Display.setTextColor(
             desbloqueada ? GREEN : DARKGREY, BLACK);
         M5Cardputer.Display.drawString(desbloqueada ? "[OK]" : "[ ]", 16, y);
         M5Cardputer.Display.setTextColor(
-            desbloqueada ? WHITE : DARKGREY, BLACK);
-        M5Cardputer.Display.drawString(nomes[i], 52, y);
+            desbloqueada ? WHITE : LIGHTGREY, BLACK);
+        M5Cardputer.Display.drawString(
+            BuddyProgress::achievementName(conquista), 46, y);
+
+        const uint32_t progresso = progressoBuddy.achievementProgress(conquista);
+        const uint16_t limite = BuddyProgress::achievementThreshold(conquista);
+        const uint32_t exibido = progresso < limite ? progresso : limite;
+        char recompensa[20];
+        snprintf(recompensa, sizeof(recompensa), "%lu/%u +%uXP",
+                 static_cast<unsigned long>(exibido),
+                 static_cast<unsigned int>(limite),
+                 static_cast<unsigned int>(
+                     BuddyProgress::achievementBonusXp(conquista)));
+        M5Cardputer.Display.setTextColor(
+            desbloqueada ? GREEN : DARKGREY, BLACK);
+        M5Cardputer.Display.drawRightString(recompensa, 226, y);
     }
     desenharNavegacaoStatus();
 }
@@ -1560,16 +1594,26 @@ void setup() {
     memoriaBuddy.begin("buddy_mem", false);
     const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
     const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
-    if (memoriaBuddy.getBool("buddy_stats_v1", false)) {
+    const bool metricasV1Salvas = memoriaBuddy.getBool("buddy_stats_v1", false);
+    const bool metricasV2Salvas = memoriaBuddy.getBool("buddy_stats_v2", false);
+    if (metricasV1Salvas) {
         uint32_t contagensAcoes[BUDDY_ACTION_COUNT];
         for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
             contagensAcoes[i] = memoriaBuddy.getUInt(CHAVES_ACOES_XP[i], 0);
         }
-        progressoBuddy.restore(
-            nivelBuddySalvo, xpBuddySalvo,
-            memoriaBuddy.getUInt("buddy_xp_all", 0), contagensAcoes);
+        const uint32_t xpTotalSalvo = memoriaBuddy.getUInt("buddy_xp_all", 0);
+        if (metricasV2Salvas) {
+            progressoBuddy.restore(
+                nivelBuddySalvo, xpBuddySalvo, xpTotalSalvo, contagensAcoes,
+                memoriaBuddy.getUInt("buddy_ach_mask", 0));
+        } else {
+            progressoBuddy.restore(
+                nivelBuddySalvo, xpBuddySalvo, xpTotalSalvo, contagensAcoes);
+        }
     } else {
         progressoBuddy.restore(nivelBuddySalvo, xpBuddySalvo);
+    }
+    if (!metricasV2Salvas) {
         persistirProgressoBuddy();
     }
     ultimaGravacaoProgressoBuddy = millis();
@@ -1928,7 +1972,17 @@ void loop() {
                 redesenhar = true;
             }
         } else if (tela == TELA_STATUS) {
-            if (keyLeft || keyRight) {
+            if (paginaStatusSelecionada == 2 && (keyUp || keyDown)) {
+                const uint8_t indiceMaximo =
+                    BUDDY_ACHIEVEMENT_COUNT - STATUS_CONQUISTAS_VISIVEIS;
+                if (keyUp && indiceConquistaVisivel > 0) {
+                    --indiceConquistaVisivel;
+                    redesenhar = true;
+                } else if (keyDown && indiceConquistaVisivel < indiceMaximo) {
+                    ++indiceConquistaVisivel;
+                    redesenhar = true;
+                }
+            } else if (keyLeft || keyRight) {
                 paginaStatusSelecionada = keyLeft
                     ? (paginaStatusSelecionada + 2) % 3
                     : (paginaStatusSelecionada + 1) % 3;
