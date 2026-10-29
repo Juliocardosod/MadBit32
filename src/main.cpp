@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include <Preferences.h>
+#include <esp_attr.h>
 #include <esp_system.h>
 #include <time.h>
 #include "KeyboardControls.h"
@@ -59,7 +60,9 @@ bool bleKeyboardStartFailed = false;
 bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
 bool somInicialTocado = false;
-RTC_DATA_ATTR bool audioInterrompidoPorReset = false;
+const uint32_t AUDIO_TRACE_MAGIC = 0x41554432UL;
+RTC_NOINIT_ATTR uint32_t audioTraceMagic;
+RTC_NOINIT_ATTR bool audioInterrompidoPorReset;
 enum BootTraceStage : uint8_t {
     BOOT_TRACE_NONE = 0,
     BOOT_TRACE_SERIAL = 1,
@@ -78,10 +81,10 @@ enum BootTraceStage : uint8_t {
     BOOT_TRACE_AUDIO = 14
 };
 const uint32_t BOOT_TRACE_MAGIC = 0x4D423332UL;
-RTC_DATA_ATTR uint32_t bootTraceMagic = 0;
-RTC_DATA_ATTR uint32_t bootTraceCount = 0;
-RTC_DATA_ATTR uint8_t bootTraceStage = BOOT_TRACE_NONE;
-RTC_DATA_ATTR uint8_t bootTraceWifiStatus = 0xFF;
+RTC_NOINIT_ATTR uint32_t bootTraceMagic;
+RTC_NOINIT_ATTR uint32_t bootTraceCount;
+RTC_NOINIT_ATTR uint8_t bootTraceStage;
+RTC_NOINIT_ATTR uint8_t bootTraceWifiStatus;
 uint32_t bootCountThisRun = 0;
 uint8_t previousBootStage = BOOT_TRACE_NONE;
 uint8_t previousBootWifiStatus = 0xFF;
@@ -1734,6 +1737,10 @@ void atualizarIdadePelaBateria() {
 }
 
 void setup() {
+    if (audioTraceMagic != AUDIO_TRACE_MAGIC) {
+        audioTraceMagic = AUDIO_TRACE_MAGIC;
+        audioInterrompidoPorReset = false;
+    }
     const bool haviaBootAnterior = bootTraceMagic == BOOT_TRACE_MAGIC;
     previousBootStage = haviaBootAnterior
         ? bootTraceStage : BOOT_TRACE_NONE;
