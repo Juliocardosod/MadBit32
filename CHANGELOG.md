@@ -2,6 +2,13 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.4.0]
+
+### Adicionado
+
+- Armazenamento de até cinco perfis Wi-Fi e tela para conectar, priorizar e remover redes salvas.
+- Tentativas automáticas em sequência entre redes conhecidas, com migração da configuração antiga de rede única.
+
 ## [0.3.0]
 
 ### Adicionado

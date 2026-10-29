@@ -40,7 +40,7 @@ O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem
 
 ### Wi-Fi e preferências do dispositivo
 
-Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. O SSID e a senha são guardados nas preferências locais do ESP32 (NVS) para reconexão após reiniciar. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, volume dos sons de notificação e cor do Buddy.
+Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, volume dos sons de notificação e cor do Buddy.
 
 ### Google Agenda
 
@@ -117,7 +117,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; esta PR avança para `0.3.0` com o aplicativo Calendário. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário. Esta PR avança para `0.4.0` com o gerenciamento de várias redes Wi-Fi. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 

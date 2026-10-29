@@ -5,23 +5,32 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <stdio.h>
+#include "WifiNetworkList.h"
 
 class WifiSettings {
 public:
+    enum {
+        AUTO_NETWORK_TIMEOUT_MS = 8000,
+        MANUAL_NETWORK_TIMEOUT_MS = 20000,
+        AUTO_RETRY_INTERVAL_MS = 30000,
+        CONNECTION_FAILURE_GRACE_MS = 1500
+    };
+
     WifiSettings()
-        : selected_(0), networkPicker_(false),
-          passwordPrompt_(false), connecting_(false), scanning_(false), scanFailed_(false),
-          selectedNetwork_(0), networkCount_(0), connectionStarted_(0),
-          lastConnectionDraw_(0), noticeUntil_(0) {}
+        : selected_(0), networkPicker_(false), savedNetworkPicker_(false),
+          passwordPrompt_(false), connecting_(false), automaticConnection_(false),
+          scanning_(false), scanFailed_(false), selectedNetwork_(0),
+          selectedSavedNetwork_(0), autoNetworkIndex_(0), networkCount_(0),
+          connectionStarted_(0), lastConnectionDraw_(0),
+          lastAutoConnectAttempt_(0), noticeUntil_(0) {}
 
     void begin() {
         preferences_.begin("madbit", false);
-        ssid_ = preferences_.getString("wifi_ssid", "");
-        password_ = preferences_.getString("wifi_pass", "");
+        loadNetworks();
         WiFi.mode(WIFI_STA);
         WiFi.setAutoReconnect(true);
-        // WiFi.begin inicia a conexao de forma assincrona; o loop continua livre.
-        if (ssid_.length()) WiFi.begin(ssid_.c_str(), password_.c_str());
+        if (networks_.count()) startAutomaticConnection();
     }
 
     void draw() const {
@@ -32,6 +41,7 @@ public:
         const char* title = scanning_ ? "BUSCANDO REDES WI-FI" :
                             connecting_ ? "CONECTANDO AO WI-FI" :
                             passwordPrompt_ ? "SENHA DA REDE" :
+                            savedNetworkPicker_ ? "REDES SALVAS" :
                             networkPicker_ ? "ESCOLHER REDE WI-FI" : "REDE WI-FI";
         M5Cardputer.Display.drawString(title, 12, 9);
         M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
@@ -50,11 +60,18 @@ public:
 
         if (connecting_) {
             M5Cardputer.Display.drawCenterString(pendingSsid_, 120, 43);
-            String progress = "Aguardando conexao";
+            String progress = automaticConnection_
+                ? String("Testando redes salvas") : String("Aguardando conexao");
             const uint8_t dots = (millis() / 350UL) % 4;
             for (uint8_t i = 0; i < dots; ++i) progress += '.';
             M5Cardputer.Display.drawCenterString(progress, 120, 64);
-            M5Cardputer.Display.drawCenterString("Aguarde ate 20 segundos", 120, 84);
+            M5Cardputer.Display.drawCenterString(
+                automaticConnection_ ? "Tentativa automatica" :
+                    "Aguarde ate 20 segundos", 120, 84);
+            if (automaticConnection_) {
+                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.drawString("TAB cancela", 12, 117);
+            }
             return;
         }
 
@@ -69,6 +86,30 @@ public:
             M5Cardputer.Display.setTextColor(WHITE, BLACK);
             M5Cardputer.Display.drawString("ENTER conecta; BACKSPACE apaga", 12, 94);
             M5Cardputer.Display.drawString("TAB/backtick cancela", 12, 78);
+            return;
+        }
+
+        if (savedNetworkPicker_) {
+            if (!networks_.count()) {
+                M5Cardputer.Display.drawCenterString("Nenhuma rede salva", 120, 56);
+                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.drawCenterString("TAB volta", 120, 117);
+                return;
+            }
+            for (uint8_t i = 0; i < networks_.count(); ++i) {
+                const int y = 31 + i * 14;
+                const bool selected = i == selectedSavedNetwork_;
+                if (selected) {
+                    M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 13, 3, YELLOW);
+                }
+                M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
+                M5Cardputer.Display.drawString(
+                    String(selected ? "> " : "  ") + String(i + 1) + ". " +
+                        String(networks_.ssidAt(i)),
+                    16, y);
+            }
+            M5Cardputer.Display.setTextColor(GREEN, BLACK);
+            M5Cardputer.Display.drawString("ENTER conecta  R remove  TAB volta", 12, 117);
             return;
         }
 
@@ -108,8 +149,10 @@ public:
         }
 
         drawRow(0, "Buscar redes Wi-Fi");
-        drawRow(1, "Rede salva: " + (ssid_.length() ? ssid_ : String("nenhuma")));
-        String status = connectionLabel();
+        drawRow(1, "Redes salvas: " + String(networks_.count()) + "/" +
+                           String(WifiNetworkList::MAX_NETWORKS));
+        String status = WiFi.status() == WL_CONNECTED
+            ? String("conectado: ") + WiFi.SSID() : connectionLabel();
         if (noticeUntil_ && static_cast<int32_t>(noticeUntil_ - millis()) > 0) {
             status = connectionNotice_;
         }
@@ -123,8 +166,20 @@ public:
         if (scanning_) {
             return false;
         }
-        if (connecting_) return false;
+        if (connecting_) {
+            if (automaticConnection_ && (keys.tab || has(keys, '`'))) {
+                automaticConnection_ = false;
+                connecting_ = false;
+                WiFi.setAutoReconnect(false);
+                WiFi.disconnect(false, false);
+                connectionNotice_ = "Conexao automatica cancelada";
+                noticeUntil_ = millis() + 4000UL;
+                return true;
+            }
+            return false;
+        }
         if (passwordPrompt_) return handlePassword(keys);
+        if (savedNetworkPicker_) return handleSavedNetworkPicker(keys, keyUp, keyDown);
         if (networkPicker_) return handleNetworkPicker(keys, keyUp, keyDown);
 
         if (keyUp || has(keys, ';')) {
@@ -137,31 +192,63 @@ public:
         }
         if (!keys.enter) return false;
         if (selected_ == 0) scanNetworks();
-        else if (selected_ == 1 && ssid_.length()) {
-            startConnection(ssid_, password_);
+        else if (selected_ == 1) {
+            savedNetworkPicker_ = true;
+            selectedSavedNetwork_ = 0;
         }
         return true;
     }
 
     bool editing() const {
-        return networkPicker_ || passwordPrompt_ || connecting_ || scanning_;
+        return networkPicker_ || savedNetworkPicker_ || passwordPrompt_ ||
+               connecting_ || scanning_;
     }
 
     bool update() {
         const uint32_t now = millis();
-        if (!connecting_) return false;
+        if (!connecting_) {
+            if (!networkPicker_ && !savedNetworkPicker_ && !passwordPrompt_ &&
+                networks_.count() && WiFi.status() != WL_CONNECTED &&
+                now - lastAutoConnectAttempt_ >= AUTO_RETRY_INTERVAL_MS) {
+                startAutomaticConnection();
+                return true;
+            }
+            return false;
+        }
         const wl_status_t connection = WiFi.status();
         if (connection == WL_CONNECTED) {
             ssid_ = pendingSsid_;
             password_ = pendingPassword_;
-            preferences_.putString("wifi_ssid", ssid_);
-            preferences_.putString("wifi_pass", password_);
-            finishConnection("Conectado a " + ssid_);
+            bool saved = true;
+            if (!automaticConnection_) {
+                saved = networks_.addOrUpdate(ssid_.c_str(), password_.c_str());
+                if (saved) saveNetworks();
+            }
+            automaticConnection_ = false;
+            lastAutoConnectAttempt_ = now;
+            finishConnection(saved ? "Conectado a " + ssid_
+                                   : "Conectado; lista cheia");
             return true;
         }
-        if (connection == WL_CONNECT_FAILED || connection == WL_NO_SSID_AVAIL ||
-            now - connectionStarted_ >= 20000UL) {
-            const String reason = now - connectionStarted_ >= 20000UL
+        const uint32_t timeout = automaticConnection_
+            ? AUTO_NETWORK_TIMEOUT_MS : MANUAL_NETWORK_TIMEOUT_MS;
+        const bool failedStatus =
+            (connection == WL_CONNECT_FAILED || connection == WL_NO_SSID_AVAIL) &&
+            now - connectionStarted_ >= CONNECTION_FAILURE_GRACE_MS;
+        if (failedStatus || now - connectionStarted_ >= timeout) {
+            if (automaticConnection_ && autoNetworkIndex_ + 1 < networks_.count()) {
+                trySavedNetwork(autoNetworkIndex_ + 1);
+                return true;
+            }
+            if (automaticConnection_) {
+                automaticConnection_ = false;
+                connecting_ = false;
+                lastAutoConnectAttempt_ = now;
+                connectionNotice_ = "Nenhuma rede salva disponivel";
+                noticeUntil_ = now + 4000UL;
+                return true;
+            }
+            const String reason = now - connectionStarted_ >= timeout
                 ? String("Tempo esgotado") : String("Falha ao conectar");
             finishConnection(reason);
             return true;
@@ -177,6 +264,7 @@ public:
 
 private:
     Preferences preferences_;
+    WifiNetworkList networks_;
     String ssid_;
     String password_;
     String passwordDraft_;
@@ -185,14 +273,19 @@ private:
     String connectionNotice_;
     uint8_t selected_;
     bool networkPicker_;
+    bool savedNetworkPicker_;
     bool passwordPrompt_;
     bool connecting_;
+    bool automaticConnection_;
     bool scanning_;
     bool scanFailed_;
     int selectedNetwork_;
+    uint8_t selectedSavedNetwork_;
+    uint8_t autoNetworkIndex_;
     int networkCount_;
     uint32_t connectionStarted_;
     uint32_t lastConnectionDraw_;
+    uint32_t lastAutoConnectAttempt_;
     uint32_t noticeUntil_;
 
     static bool has(const Keyboard_Class::KeysState& keys, char wanted) {
@@ -228,6 +321,7 @@ private:
 
     void scanNetworks() {
         networkPicker_ = true;
+        savedNetworkPicker_ = false;
         passwordPrompt_ = false;
         networkCount_ = 0;
         selectedNetwork_ = 0;
@@ -252,13 +346,13 @@ private:
         scanFailed_ = result < 0;
         networkCount_ = result > 0 ? result : 0;
         WiFi.setAutoReconnect(true);
-        if (ssid_.length()) WiFi.begin(ssid_.c_str(), password_.c_str());
     }
 
     bool handleNetworkPicker(const Keyboard_Class::KeysState& keys,
                              bool keyUp, bool keyDown) {
         if (keys.tab || has(keys, '`')) {
             networkPicker_ = false;
+            reconnectSavedNetworksIfNeeded();
             return true;
         }
         if (networkCount_ <= 0) {
@@ -278,6 +372,37 @@ private:
             } else {
                 passwordDraft_ = "";
                 passwordPrompt_ = true;
+            }
+        }
+        return true;
+    }
+
+    bool handleSavedNetworkPicker(const Keyboard_Class::KeysState& keys,
+                                  bool keyUp, bool keyDown) {
+        if (keys.tab || has(keys, '`')) {
+            savedNetworkPicker_ = false;
+            reconnectSavedNetworksIfNeeded();
+            return true;
+        }
+        if (!networks_.count()) return true;
+        if (keyUp || has(keys, ';')) {
+            selectedSavedNetwork_ = selectedSavedNetwork_
+                ? selectedSavedNetwork_ - 1 : networks_.count() - 1;
+        } else if (keyDown || has(keys, '.')) {
+            selectedSavedNetwork_ =
+                (selectedSavedNetwork_ + 1) % networks_.count();
+        } else if (keys.enter) {
+            const String selectedSsid = networks_.ssidAt(selectedSavedNetwork_);
+            const String selectedPassword =
+                networks_.passwordAt(selectedSavedNetwork_);
+            savedNetworkPicker_ = false;
+            startConnection(selectedSsid, selectedPassword);
+        } else if (has(keys, 'r')) {
+            networks_.removeAt(selectedSavedNetwork_);
+            saveNetworks();
+            if (selectedSavedNetwork_ >= networks_.count() &&
+                networks_.count()) {
+                selectedSavedNetwork_ = networks_.count() - 1;
             }
         }
         return true;
@@ -308,8 +433,28 @@ private:
     }
 
     void startConnection(const String& selectedSsid, const String& selectedPassword) {
+        automaticConnection_ = false;
         pendingSsid_ = selectedSsid;
         pendingPassword_ = selectedPassword;
+        beginPendingConnection();
+    }
+
+    void startAutomaticConnection() {
+        if (!networks_.count()) return;
+        automaticConnection_ = true;
+        lastAutoConnectAttempt_ = millis();
+        trySavedNetwork(0);
+    }
+
+    void trySavedNetwork(uint8_t index) {
+        if (index >= networks_.count()) return;
+        autoNetworkIndex_ = index;
+        pendingSsid_ = networks_.ssidAt(index);
+        pendingPassword_ = networks_.passwordAt(index);
+        beginPendingConnection();
+    }
+
+    void beginPendingConnection() {
         WiFi.disconnect(false, false);
         WiFi.begin(pendingSsid_.c_str(), pendingPassword_.c_str());
         WiFi.setAutoReconnect(true);
@@ -319,10 +464,74 @@ private:
         noticeUntil_ = 0;
     }
 
+    void loadNetworks() {
+        const bool hasNetworkList = preferences_.isKey("wifi_count");
+        if (hasNetworkList) {
+            const uint8_t savedCount = preferences_.getUChar("wifi_count", 0);
+            const uint8_t limit = savedCount > WifiNetworkList::MAX_NETWORKS
+                ? WifiNetworkList::MAX_NETWORKS : savedCount;
+            for (uint8_t i = 0; i < limit; ++i) {
+                char ssidKey[16];
+                char passwordKey[16];
+                preferenceKeys(i, ssidKey, sizeof(ssidKey),
+                               passwordKey, sizeof(passwordKey));
+                const String savedSsid = preferences_.getString(ssidKey, "");
+                const String savedPassword =
+                    preferences_.getString(passwordKey, "");
+                networks_.append(savedSsid.c_str(), savedPassword.c_str());
+            }
+            if (savedCount != networks_.count()) saveNetworks();
+        } else {
+            const String legacySsid = preferences_.getString("wifi_ssid", "");
+            const String legacyPassword = preferences_.getString("wifi_pass", "");
+            if (networks_.append(legacySsid.c_str(), legacyPassword.c_str())) {
+                saveNetworks();
+            }
+        }
+        ssid_ = networks_.count() ? networks_.ssidAt(0) : "";
+        password_ = networks_.count() ? networks_.passwordAt(0) : "";
+    }
+
+    void saveNetworks() {
+        for (uint8_t i = 0; i < WifiNetworkList::MAX_NETWORKS; ++i) {
+            char ssidKey[16];
+            char passwordKey[16];
+            preferenceKeys(i, ssidKey, sizeof(ssidKey),
+                           passwordKey, sizeof(passwordKey));
+            if (i < networks_.count()) {
+                preferences_.putString(ssidKey, networks_.ssidAt(i));
+                preferences_.putString(passwordKey, networks_.passwordAt(i));
+            } else {
+                preferences_.remove(ssidKey);
+                preferences_.remove(passwordKey);
+            }
+        }
+        preferences_.putUChar("wifi_count", networks_.count());
+        preferences_.putString("wifi_ssid",
+            networks_.count() ? networks_.ssidAt(0) : "");
+        preferences_.putString("wifi_pass",
+            networks_.count() ? networks_.passwordAt(0) : "");
+    }
+
+    static void preferenceKeys(uint8_t index, char* ssidKey,
+                               size_t ssidCapacity, char* passwordKey,
+                               size_t passwordCapacity) {
+        snprintf(ssidKey, ssidCapacity, "wifi_ssid%u",
+                 static_cast<unsigned int>(index));
+        snprintf(passwordKey, passwordCapacity, "wifi_pass%u",
+                 static_cast<unsigned int>(index));
+    }
+
     void finishConnection(const String& message) {
         connecting_ = false;
         connectionNotice_ = message;
         noticeUntil_ = millis() + 4000UL;
+    }
+
+    void reconnectSavedNetworksIfNeeded() {
+        if (networks_.count() && WiFi.status() != WL_CONNECTED) {
+            startAutomaticConnection();
+        }
     }
 
 };
