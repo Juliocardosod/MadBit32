@@ -72,6 +72,9 @@ RTC_NOINIT_ATTR BootTraceStage bootTraceStage;
 RTC_NOINIT_ATTR uint8_t bootTraceWifiStatus;
 RTC_NOINIT_ATTR uint32_t bootTraceFreeHeapBytes;
 RTC_NOINIT_ATTR uint32_t bootTraceLargestHeapBlockBytes;
+RTC_NOINIT_ATTR uint32_t githubOwnCursorRtcMagic;
+RTC_NOINIT_ATTR uint8_t githubOwnBaselineRtc;
+RTC_NOINIT_ATTR char githubOwnEventCursorRtc[64];
 uint32_t bootCountThisRun = 0;
 BootTraceStage previousBootStage = BOOT_TRACE_NONE;
 uint8_t previousBootWifiStatus = 0xFF;
@@ -200,7 +203,7 @@ const char* nomeEtapaBoot(BootTraceStage stage) {
         case BOOT_TRACE_GITHUB_OWN_EVENTS_SCAN:
             return "GH proprios: varrer eventos";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID:
-            return "GH proprios: salvar cursor";
+            return "GH proprios: salvar cursor RTC";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE:
             return "GH proprios: salvar inicio";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_TLS:
@@ -1807,6 +1810,9 @@ void setup() {
     githubSettings.begin();
     githubSettings.setTokenFromBuildConfig(deviceCredentials.githubToken());
     githubActivity.begin();
+    if (githubSettings.tokenRevision()) {
+        githubActivity.resetForNewToken();
+    }
     revisaoTokenGitHubVista = githubSettings.tokenRevision();
     memoriaBuddy.begin("buddy_mem", false);
     const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);

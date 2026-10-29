@@ -122,9 +122,7 @@ private:
     }
 
     void clearActivityCursors() {
-        preferences_.remove("gh_events_id");
         preferences_.remove("gh_recv_id");
-        preferences_.remove("gh_events_base");
         preferences_.remove("gh_recv_base");
     }
 

@@ -29,15 +29,23 @@ public:
           lastSuccess_(0), hasSuccess_(false), lastHttpStatus_(0),
           syncStage_(SYNC_IDLE), syncInProgress_(false), repositoryPage_(1),
           repositoryCount_(0), repositoryIndex_(0),
-          repositoryPageHasMore_(false), missingPermission_(false),
-          pendingOwnBaselineSave_(false) {}
+          repositoryPageHasMore_(false), missingPermission_(false) {}
 
     void begin() {
         preferences_.begin("madbit", false);
-        lastOwnEventId_ = preferences_.getString("gh_events_id", "");
         lastReceivedEventId_ = preferences_.getString("gh_recv_id", "");
-        baselineOwn_ = preferences_.getBool("gh_events_base", false);
         baselineReceived_ = preferences_.getBool("gh_recv_base", false);
+        if (githubOwnCursorRtcMagic == OWN_CURSOR_RTC_MAGIC &&
+            githubOwnBaselineRtc <= 1 &&
+            memchr(githubOwnEventCursorRtc, '\0',
+                   sizeof(githubOwnEventCursorRtc))) {
+            lastOwnEventId_ = githubOwnEventCursorRtc;
+            baselineOwn_ = githubOwnBaselineRtc != 0;
+        } else {
+            lastOwnEventId_ = "";
+            baselineOwn_ = false;
+            persistOwnEventCursorRtc();
+        }
     }
 
     void resetForNewToken() {
@@ -50,14 +58,12 @@ public:
         lastAttempt_ = 0;
         syncStage_ = SYNC_IDLE;
         syncInProgress_ = false;
-        pendingOwnBaselineSave_ = false;
         repositoryPage_ = 1;
         repositoryCount_ = 0;
         pendingResult_ = GitHubUpdate();
-        preferences_.remove("gh_events_id");
         preferences_.remove("gh_recv_id");
-        preferences_.remove("gh_events_base");
         preferences_.remove("gh_recv_base");
+        persistOwnEventCursorRtc();
         status_ = "Token salvo; aguardando consulta";
     }
 
@@ -91,20 +97,7 @@ public:
         }
         if (syncInProgress_ && syncStage_ == SYNC_SAVE_OWN_CURSOR) {
             bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID;
-            const size_t cursorBytes = preferences_.putString(
-                "gh_events_id", lastOwnEventId_.c_str());
-            if (lastOwnEventId_.length() && !cursorBytes) {
-                failSync(-4, now, result);
-                return true;
-            }
-            if (pendingOwnBaselineSave_) {
-                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE;
-                if (!preferences_.putBool("gh_events_base", true)) {
-                    failSync(-4, now, result);
-                    return true;
-                }
-                pendingOwnBaselineSave_ = false;
-            }
+            persistOwnEventCursorRtc();
             syncStage_ = SYNC_RECEIVED_EVENTS;
             status_ = "GitHub: eventos proprios";
             return false;
@@ -211,6 +204,7 @@ private:
 
     static constexpr uint8_t REPOSITORIES_PER_PAGE = 20;
     static constexpr uint8_t MAX_REPOSITORY_PAGES = 10;
+    static constexpr uint32_t OWN_CURSOR_RTC_MAGIC = 0x47484331UL;
 
     static const char* const USERNAME;
     static const char* const ROOT_CA;
@@ -233,9 +227,19 @@ private:
     uint8_t repositoryIndex_;
     bool repositoryPageHasMore_;
     bool missingPermission_;
-    bool pendingOwnBaselineSave_;
     RepositoryRef repositories_[REPOSITORIES_PER_PAGE];
     GitHubUpdate pendingResult_;
+
+    void persistOwnEventCursorRtc() {
+        githubOwnCursorRtcMagic = 0;
+        const size_t maxLength = sizeof(githubOwnEventCursorRtc) - 1;
+        const size_t length = lastOwnEventId_.length() < maxLength
+            ? lastOwnEventId_.length() : maxLength;
+        memcpy(githubOwnEventCursorRtc, lastOwnEventId_.c_str(), length);
+        githubOwnEventCursorRtc[length] = '\0';
+        githubOwnBaselineRtc = baselineOwn_ ? 1 : 0;
+        githubOwnCursorRtcMagic = OWN_CURSOR_RTC_MAGIC;
+    }
 
     bool fetch(const char* feed, const String& token,
                DynamicJsonDocument& document, int& statusCode,
@@ -345,7 +349,6 @@ private:
             if (!baselineOwn_) {
                 baselineOwn_ = true;
                 lastOwnEventId_ = "";
-                pendingOwnBaselineSave_ = true;
                 return true;
             }
             return false;
@@ -356,7 +359,6 @@ private:
         if (!baselineOwn_) {
             lastOwnEventId_ = newestId;
             baselineOwn_ = true;
-            pendingOwnBaselineSave_ = true;
             return true;
         }
 
@@ -711,7 +713,6 @@ private:
         } else if (statusCode < 0) {
             status_ = statusCode == -3
                 ? "Memoria insuficiente GitHub"
-                : statusCode == -4 ? "Falha ao salvar cursor GitHub"
                 : statusCode == -2 ? "Resposta GitHub invalida"
                                    : "Falha HTTPS ao GitHub";
         } else {

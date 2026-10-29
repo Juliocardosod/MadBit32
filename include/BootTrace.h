@@ -44,5 +44,8 @@ enum BootTraceStage : uint8_t {
 extern BootTraceStage bootTraceStage;
 extern uint32_t bootTraceFreeHeapBytes;
 extern uint32_t bootTraceLargestHeapBlockBytes;
+extern uint32_t githubOwnCursorRtcMagic;
+extern uint8_t githubOwnBaselineRtc;
+extern char githubOwnEventCursorRtc[64];
 
 #endif
