@@ -1,0 +1,65 @@
+name: Versão e changelog
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: validar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar histórico do repositório
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validar incremento SemVer e changelog
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import os
+
+          pattern = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+          try:
+              previous = subprocess.check_output(
+                  ["git", "show", f"{os.environ['BASE_SHA']}:VERSION"],
+                  text=True,
+                  stderr=subprocess.DEVNULL,
+              ).strip()
+          except subprocess.CalledProcessError:
+              previous = "0.0.0"
+
+          version_file = pathlib.Path("VERSION")
+          if not version_file.is_file():
+              sys.exit("Erro: crie o arquivo VERSION.")
+          current = version_file.read_text(encoding="utf-8").strip()
+
+          old_match = pattern.fullmatch(previous)
+          new_match = pattern.fullmatch(current)
+          if not old_match:
+              sys.exit(f"Erro: versão base inválida: {previous!r}.")
+          if not new_match:
+              sys.exit(f"Erro: VERSION deve usar MAJOR.MINOR.PATCH; recebido {current!r}.")
+          if tuple(map(int, new_match.groups())) <= tuple(map(int, old_match.groups())):
+              sys.exit(f"Erro: aumente VERSION acima da versão base {previous}.")
+
+          changelog = pathlib.Path("CHANGELOG.md")
+          if not changelog.is_file():
+              sys.exit("Erro: crie CHANGELOG.md com a entrada desta versão.")
+          heading = re.compile(rf"^## \[{re.escape(current)}\](?:\s|$)", re.MULTILINE)
+          if not heading.search(changelog.read_text(encoding="utf-8")):
+              sys.exit(f"Erro: CHANGELOG.md precisa conter uma seção ## [{current}].")
+
+          print(f"Versão {previous} → {current} e entrada do changelog validadas.")
+          PY

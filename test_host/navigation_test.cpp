@@ -5,10 +5,21 @@ int main() {
     StateMachine nav;
     assert(nav.getEstado() == TELA_PRINCIPAL);
     assert(nav.getOpcaoSelecionada() == 0);
+    assert(nav.estaNoPainelHorizontal());
+    assert(nav.navegarPainelHorizontal(1));
+    assert(nav.getEstado() == TELA_PREVISAO);
+    assert(nav.navegarPainelHorizontal(1));
+    assert(nav.getEstado() == TELA_PRINCIPAL);
+    assert(nav.navegarPainelHorizontal(-1));
+    assert(nav.getEstado() == TELA_PREVISAO);
+    assert(nav.voltar());
+    assert(nav.getEstado() == TELA_PRINCIPAL);
 
     assert(!nav.entrarNaOpcaoMenu());
     nav.abrirMenu();
     assert(nav.getEstado() == TELA_MENU);
+    assert(!nav.navegarPainelHorizontal(1));
+    assert(!nav.estaNoPainelHorizontal());
 
     nav.opcaoAnteriorMenu();
     assert(nav.getOpcaoSelecionada() == StateMachine::NUM_OPCOES_MENU - 1);

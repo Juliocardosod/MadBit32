@@ -1,0 +1,23 @@
+# Changelog
+
+Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
+
+## [0.1.0] — PR #8
+
+### Adicionado
+
+- Tela dedicada de previsão do tempo, com condições atuais e previsão para cinco dias.
+- Navegação horizontal entre a tela do Buddy e a previsão.
+- Verificação de versão e changelog em PRs e criação automática de tag e GitHub Release após merge na `main`.
+
+### Alterado
+
+- README reorganizado para refletir os recursos atuais, configuração, controles e segurança das credenciais.
+
+## Histórico anterior ao versionamento
+
+As PRs abaixo foram integradas antes da adoção de tags e Releases; por isso não recebem números de versão retroativos.
+
+- [PR #7](https://github.com/Juliocardosod/MadBit32/pull/7): separação das credenciais da Google Agenda em arquivo local ignorado pelo Git, com exemplo para configuração.
+- [PR #2](https://github.com/Juliocardosod/MadBit32/pull/2): tela de status de XP, métricas de ações e conquistas com recompensas progressivas.
+- [PR #1](https://github.com/Juliocardosod/MadBit32/pull/1): ajuste dos limiares de ruído e ciclo de expressões irônicas usando os rostos originais.

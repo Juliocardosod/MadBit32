@@ -982,6 +982,73 @@ void renderizarInicio() {
     desenharFraseInicio();
 }
 
+void renderizarPrevisaoClima() {
+    M5Cardputer.Display.fillScreen(BLACK);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawString("PREVISAO DO TEMPO", 8, 4);
+
+    String cidade = weatherSettings.city();
+    if (cidade.length() > 17) cidade = cidade.substring(0, 14) + "...";
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(cidade, 232, 4);
+    M5Cardputer.Display.drawFastHLine(8, 17, 224, DARKGREY);
+
+    if (weatherDisplay.hasTemperature()) {
+        desenharIconeClima(32, 34, weatherDisplay.icon());
+        M5Cardputer.Display.setTextColor(CYAN, BLACK);
+        M5Cardputer.Display.drawString("AGORA", 64, 23);
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.setTextSize(3);
+        M5Cardputer.Display.drawString(
+            String(weatherDisplay.temperature()) + "C", 64, 34);
+        M5Cardputer.Display.setTextSize(1);
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawString(
+            weatherDescriptionPt(weatherDisplay.icon()), 64, 60);
+    } else {
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawCenterString(
+            WiFi.status() == WL_CONNECTED ? "Aguardando clima" : "Wi-Fi desconectado",
+            120, 34);
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawCenterString(
+            weatherDisplay.statusText(WiFi.status() == WL_CONNECTED), 120, 49);
+    }
+
+    M5Cardputer.Display.drawFastHLine(8, 70, 224, DARKGREY);
+    if (!weatherDisplay.forecastCount()) {
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawCenterString(
+            "Previsao de 5 dias indisponivel", 120, 91);
+    } else {
+        for (uint8_t i = 0; i < WEATHER_FORECAST_DAYS; ++i) {
+            const int centro = 24 + i * 48;
+            const WeatherForecastDay* dia = weatherDisplay.forecastDay(i);
+            if (!dia) continue;
+
+            M5Cardputer.Display.setTextColor(i == 0 ? CYAN : WHITE, BLACK);
+            M5Cardputer.Display.drawCenterString(
+                i == 0 ? "HOJE" : weatherWeekdayLabel(dia->weekday),
+                centro, 73);
+            desenharIconeClima(centro - 8, 83, dia->icon);
+
+            char maxima[12];
+            char minima[12];
+            snprintf(maxima, sizeof(maxima), "MAX %d", dia->maximumC);
+            snprintf(minima, sizeof(minima), "MIN %d", dia->minimumC);
+            M5Cardputer.Display.setTextColor(WHITE, BLACK);
+            M5Cardputer.Display.drawCenterString(maxima, centro, 102);
+            M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+            M5Cardputer.Display.drawCenterString(minima, centro, 113);
+        }
+    }
+
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        "2/2   , / : trocar tela   `: voltar", 120, 127);
+}
+
 void renderizarMenu() {
     desenharMoldura("MENU PRINCIPAL");
     const int selecionadaAgora = stateMachine.getOpcaoSelecionada();
@@ -1316,6 +1383,9 @@ void renderizarTela() {
     switch (stateMachine.getEstado()) {
         case TELA_PRINCIPAL:
             renderizarInicio();
+            break;
+        case TELA_PREVISAO:
+            renderizarPrevisaoClima();
             break;
         case TELA_MENU:
             renderizarMenu();
@@ -1803,7 +1873,7 @@ void loop() {
     }
     if ((climaAtualizado || wifiMudou || agendaMudou || listaAgendaMudou ||
          iconeAgendaMudou || climaMudouDeVerdade) &&
-        stateMachine.getEstado() == TELA_PRINCIPAL) {
+        stateMachine.estaNoPainelHorizontal()) {
         renderizarTela();
     }
 
@@ -1818,6 +1888,8 @@ void loop() {
         const bool keyLeft = M5Cardputer.Keyboard.isKeyPressed(',');
         const bool keyDown = M5Cardputer.Keyboard.isKeyPressed('.');
         const bool keyRight = M5Cardputer.Keyboard.isKeyPressed('/');
+        const bool leftArrow = KeyboardControls::left(teclas, 0) || keyLeft;
+        const bool rightArrow = KeyboardControls::right(teclas, 0) || keyRight;
         const bool keyP = M5Cardputer.Keyboard.isKeyPressed('p') ||
                           M5Cardputer.Keyboard.isKeyPressed('P');
         const bool keyR = M5Cardputer.Keyboard.isKeyPressed('r') ||
@@ -1923,6 +1995,10 @@ void loop() {
             } else {
                 bleKeyboardStartFailed = !bleKeyboard.start();
             }
+            redesenhar = true;
+        } else if (stateMachine.estaNoPainelHorizontal() &&
+                   (leftArrow || rightArrow)) {
+            stateMachine.navegarPainelHorizontal(rightArrow ? 1 : -1);
             redesenhar = true;
         } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
             tela != TELA_BLE_KEYBOARD &&

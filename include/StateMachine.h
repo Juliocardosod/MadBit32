@@ -3,6 +3,7 @@
 
 enum EstadoTela {
     TELA_PRINCIPAL,
+    TELA_PREVISAO,
     TELA_MENU,
     TELA_STATUS,
     TELA_CONFIGURACOES,
@@ -64,6 +65,33 @@ public:
     void abrirSubtela(EstadoTela novaTela) {
         empilharTelaAtual();
         estadoAtual = novaTela;
+    }
+
+    bool navegarPainelHorizontal(int direcao) {
+        static const EstadoTela paginas[] = {
+            TELA_PRINCIPAL,
+            TELA_PREVISAO
+        };
+        const int totalPaginas = sizeof(paginas) / sizeof(paginas[0]);
+        if (direcao == 0) return false;
+
+        int paginaAtual = -1;
+        for (int i = 0; i < totalPaginas; ++i) {
+            if (paginas[i] == estadoAtual) {
+                paginaAtual = i;
+                break;
+            }
+        }
+        if (paginaAtual < 0) return false;
+
+        const int passo = direcao < 0 ? -1 : 1;
+        estadoAtual = paginas[(paginaAtual + passo + totalPaginas) % totalPaginas];
+        historicoCount = 0;
+        return true;
+    }
+
+    bool estaNoPainelHorizontal() const {
+        return estadoAtual == TELA_PRINCIPAL || estadoAtual == TELA_PREVISAO;
     }
 
     void proximaOpcaoMenu(int maxOpcoes = NUM_OPCOES_MENU) {
