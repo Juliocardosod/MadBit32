@@ -190,6 +190,14 @@ const char* nomeEtapaBoot(BootTraceStage stage) {
             return "GH proprios: memoria JSON";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_FILTER:
             return "GH proprios: filtro JSON";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_CURSOR:
+            return "GH proprios: ler cursor";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_SCAN:
+            return "GH proprios: varrer eventos";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID:
+            return "GH proprios: salvar cursor";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE:
+            return "GH proprios: salvar inicio";
         default: return "desconhecida";
     }
 }

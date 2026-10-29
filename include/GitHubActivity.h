@@ -303,37 +303,42 @@ private:
         if (!events.size()) {
             if (!baselineOwn_) {
                 baselineOwn_ = true;
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID;
                 preferences_.putString("gh_events_id", "");
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE;
                 preferences_.putBool("gh_events_base", true);
             }
             return;
         }
-        const String newestId = String(events[0]["id"] | "");
+        bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_CURSOR;
+        const char* newestId = events[0]["id"] | "";
+        if (!newestId[0]) return;
         if (!baselineOwn_) {
             lastOwnEventId_ = newestId;
             baselineOwn_ = true;
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID;
             preferences_.putString("gh_events_id", lastOwnEventId_);
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE;
             preferences_.putBool("gh_events_base", true);
             return;
         }
 
-        bool foundCursor = false;
+        bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_SCAN;
         uint8_t examined = 0;
         for (JsonObject event : events) {
-            const String id = String(event["id"] | "");
-            if (id == lastOwnEventId_) {
-                foundCursor = true;
-                break;
-            }
+            const char* id = event["id"] | "";
+            if (id[0] && strcmp(id, lastOwnEventId_.c_str()) == 0) break;
             if (++examined > 20) break;
             if (xpEnabled && result.completedMilestones < 3 &&
                 isCompletedMilestone(event)) {
                 ++result.completedMilestones;
             }
         }
-        (void)foundCursor;
-        lastOwnEventId_ = newestId;
-        preferences_.putString("gh_events_id", lastOwnEventId_);
+        if (strcmp(newestId, lastOwnEventId_.c_str()) != 0) {
+            lastOwnEventId_ = newestId;
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_ID;
+            preferences_.putString("gh_events_id", lastOwnEventId_);
+        }
     }
 
     void processReceivedEvents(JsonArray events, bool notificationsEnabled,
