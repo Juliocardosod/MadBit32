@@ -3,11 +3,18 @@
 
 #include <Arduino.h>
 
-// Configure a integracao da Agenda neste arquivo.
-// Cole aqui a URL /exec do Web App e o mesmo valor de CALENDAR_DEVICE_KEY
-// definido nas Script properties do Google Apps Script.
-static const char GOOGLE_CALENDAR_ENDPOINT[] = "[CREDENTIAL REMOVED]";
-static const char GOOGLE_CALENDAR_KEY[] = "[CREDENTIAL REMOVED]";
+// As credenciais ficam em include/GoogleCalendarCredentials.h, arquivo local
+// ignorado pelo Git e compilado junto com o firmware.
+#if defined(__has_include)
+#if __has_include("GoogleCalendarCredentials.h")
+#include "GoogleCalendarCredentials.h"
+#endif
+#endif
+
+#ifndef MADBIT_GOOGLE_CALENDAR_CREDENTIALS_INCLUDED
+static const char GOOGLE_CALENDAR_ENDPOINT[] = "";
+static const char GOOGLE_CALENDAR_KEY[] = "";
+#endif
 
 // Ativa por padrao; o menu pode desativar. Intervalo: 1 a 60 min.
 static const bool GOOGLE_CALENDAR_ENABLED = true;

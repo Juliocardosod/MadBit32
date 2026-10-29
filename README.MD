@@ -46,13 +46,15 @@ O menu oferece configuração de **Wi-Fi e rede**. A tela Wi-Fi busca redes pró
 
 ### Google Agenda
 
-O Cardputer não recebe a senha Google. Um Web App protegido por chave, hospedado no Google Apps Script, lê os eventos do dia da agenda padrão. URL e chave ficam em `include/CalendarConfig.h`; ativação e intervalo podem ser alterados no menu **Google Agenda**. A tela **Eventos de hoje** lista os compromissos. Na tela principal, um sino aparece abaixo do Wi-Fi enquanto houver evento ativo ou futuro hoje. Durante um evento com horário marcado, a barra alterna o horário de início-fim e título com as frases de comportamento do Buddy.
+O Cardputer não recebe a senha Google. Um Web App protegido por chave, hospedado no Google Apps Script, lê os eventos do dia da agenda padrão. URL e chave ficam em `include/GoogleCalendarCredentials.h`, um arquivo local ignorado pelo Git e compilado junto ao firmware; a agenda não depende da integração com GitHub nem de um cartão SD. Ativação e intervalo podem ser alterados no menu **Google Agenda**. A tela **Eventos de hoje** lista os compromissos. Na tela principal, um sino aparece abaixo do Wi-Fi enquanto houver evento ativo ou futuro hoje. Durante um evento com horário marcado, a barra alterna o horário de início-fim e título com as frases de comportamento do Buddy.
 
 1. Crie um projeto em [script.google.com](https://script.google.com/) e cole `google_calendar/Code.gs` no editor.
 2. Em **Project Settings > Script properties**, adicione `CALENDAR_DEVICE_KEY` com uma chave aleatória longa, somente letras e números. Guarde-a.
 3. Execute `authorizeCalendar` no editor e aceite a permissão de leitura do Google Agenda.
 4. Em **Deploy > New deployment > Web app**, selecione **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
-5. No arquivo `include/CalendarConfig.h`, cole a URL `/exec` em `GOOGLE_CALENDAR_ENDPOINT` e a chave em `GOOGLE_CALENDAR_KEY`. Atualize a implantação do Web App para publicar o novo código. No Cardputer, use **Menu > Google Agenda** para ativar ou desativar os avisos e escolher o intervalo de 1 a 60 minutos. Por padrão, a integração começa ativada.
+5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. No arquivo copiado, preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave usada em `CALENDAR_DEVICE_KEY`. Atualize a implantação do Web App para publicar o novo código. No Cardputer, use **Menu > Google Agenda** para ativar ou desativar os avisos e escolher o intervalo de 1 a 60 minutos. Por padrão, a integração começa ativada.
+
+O arquivo `GoogleCalendarCredentials.h` não deve ser commitado. Sem ele, o firmware ainda compila, mas a tela da agenda informará que falta configurar as credenciais.
 
 A URL é pública, mas o endpoint só retorna eventos quando a chave confere. Trate essa chave como senha e regenere-a na propriedade do script se ela for exposta. O aviso cobre eventos com horário definido; eventos de dia inteiro não geram alerta.
 

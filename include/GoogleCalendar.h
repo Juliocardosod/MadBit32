@@ -139,7 +139,7 @@ public:
         lastAttempt_ = 0;
     }
     String statusMessage(bool enabled, bool connected, bool configured) const {
-        if (!configured) return "Falta URL/chave em CalendarConfig.h";
+        if (!configured) return "Falta arquivo credencial Agenda";
         if (!enabled) return "Agenda desativada no menu";
         if (!connected) return "Wi-Fi desconectado";
         if (fetched_) return "Agenda sincronizada; veja Eventos de hoje";
