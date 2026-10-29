@@ -21,7 +21,8 @@ enum EstadoTela {
     TELA_TAREFAS,
     TELA_BLE,
     TELA_BLE_KEYBOARD,
-    TELA_USB_STORAGE
+    TELA_USB_STORAGE,
+    TELA_CALENDARIO
 };
 
 class StateMachine {
@@ -36,7 +37,7 @@ private:
     }
 
 public:
-    enum { NUM_OPCOES_MENU = 9 };
+    enum { NUM_OPCOES_MENU = 10 };
 
     StateMachine()
         : estadoAtual(TELA_PRINCIPAL),
@@ -130,6 +131,7 @@ public:
             case 6: estadoAtual = TELA_REDE; break;
             case 7: estadoAtual = TELA_BLE; break;
             case 8: estadoAtual = TELA_BLE_KEYBOARD; break;
+            case 9: estadoAtual = TELA_CALENDARIO; break;
             default: return false;
         }
         return true;

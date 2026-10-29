@@ -39,7 +39,7 @@ int main() {
     assert(nav.getEstado() == TELA_MENU);
     assert(!nav.navegarPainelHorizontal(1));
     assert(!nav.estaNoPainelHorizontal());
-    assert(StateMachine::NUM_OPCOES_MENU == 9);
+    assert(StateMachine::NUM_OPCOES_MENU == 10);
 
     const EstadoTela menuDestinations[] = {
         TELA_STATUS,
@@ -50,7 +50,8 @@ int main() {
         TELA_RUIDO,
         TELA_REDE,
         TELA_BLE,
-        TELA_BLE_KEYBOARD
+        TELA_BLE_KEYBOARD,
+        TELA_CALENDARIO
     };
     for (int i = 0; i < StateMachine::NUM_OPCOES_MENU; ++i) {
         assert(nav.getOpcaoSelecionada() == i);
