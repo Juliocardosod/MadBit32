@@ -36,7 +36,7 @@ private:
     }
 
 public:
-    enum { NUM_OPCOES_MENU = 11 };
+    enum { NUM_OPCOES_MENU = 9 };
 
     StateMachine()
         : estadoAtual(TELA_PRINCIPAL),
@@ -70,7 +70,9 @@ public:
     bool navegarPainelHorizontal(int direcao) {
         static const EstadoTela paginas[] = {
             TELA_PRINCIPAL,
-            TELA_PREVISAO
+            TELA_PREVISAO,
+            TELA_TAREFAS,
+            TELA_EVENTOS
         };
         const int totalPaginas = sizeof(paginas) / sizeof(paginas[0]);
         if (direcao == 0) return false;
@@ -91,7 +93,8 @@ public:
     }
 
     bool estaNoPainelHorizontal() const {
-        return estadoAtual == TELA_PRINCIPAL || estadoAtual == TELA_PREVISAO;
+        return estadoAtual == TELA_PRINCIPAL || estadoAtual == TELA_PREVISAO ||
+               estadoAtual == TELA_TAREFAS || estadoAtual == TELA_EVENTOS;
     }
 
     void proximaOpcaoMenu(int maxOpcoes = NUM_OPCOES_MENU) {
@@ -120,15 +123,13 @@ public:
         switch (opcaoMenuSelecionada) {
             case 0: estadoAtual = TELA_STATUS; break;
             case 1: estadoAtual = TELA_CONFIGURACOES; break;
-            case 2: estadoAtual = TELA_EVENTOS; break;
-            case 3: estadoAtual = TELA_POMODORO; break;
-            case 4: estadoAtual = TELA_ORACULO; break;
-            case 5: estadoAtual = TELA_AFINADOR; break;
-            case 6: estadoAtual = TELA_RUIDO; break;
-            case 7: estadoAtual = TELA_REDE; break;
-            case 8: estadoAtual = TELA_TAREFAS; break;
-            case 9: estadoAtual = TELA_BLE; break;
-            case 10: estadoAtual = TELA_BLE_KEYBOARD; break;
+            case 2: estadoAtual = TELA_POMODORO; break;
+            case 3: estadoAtual = TELA_ORACULO; break;
+            case 4: estadoAtual = TELA_AFINADOR; break;
+            case 5: estadoAtual = TELA_RUIDO; break;
+            case 6: estadoAtual = TELA_REDE; break;
+            case 7: estadoAtual = TELA_BLE; break;
+            case 8: estadoAtual = TELA_BLE_KEYBOARD; break;
             default: return false;
         }
         return true;

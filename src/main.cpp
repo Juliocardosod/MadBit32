@@ -294,13 +294,11 @@ void cancelarArpejoParaAfinador() {
 const char* const opcoesMenu[] = {
     "Status e diagnostico",
     "Configuracoes",
-    "Eventos de hoje",
     "Pomodoro Brutal",
     "Oraculo do Rock",
     "Afinador cromatico",
     "Monitor de ruido",
     "Diagnostico de rede",
-    "Lista de tarefas",
     "Scanner BLE",
     "Teclado BLE"
 };
@@ -964,6 +962,8 @@ void renderizarInicio() {
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawRightString("WiFi", 238, 2);
     }
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString("1/4", 204, 2);
     if (calendarSettings.enabled() && googleCalendar.hasRelevantEvents()) {
         desenharSino(220, 15);
     }
@@ -1046,7 +1046,7 @@ void renderizarPrevisaoClima() {
 
     M5Cardputer.Display.setTextColor(GREEN, BLACK);
     M5Cardputer.Display.drawCenterString(
-        "2/2   , / : trocar tela   `: voltar", 120, 127);
+        "2/4   , / : telas   `: Buddy", 120, 127);
 }
 
 void renderizarMenu() {
@@ -1333,6 +1333,8 @@ void renderizarAgenda() {
 
 void renderizarEventosHoje() {
     desenharMoldura("EVENTOS DE HOJE");
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString("4/4", 226, 9);
     if (!calendarSettings.enabled()) {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawString("Agenda desativada", 16, 48);
@@ -1367,7 +1369,7 @@ void renderizarEventosHoje() {
                 " ;/. rolar  R atualizar",
             12, 108);
     }
-    desenharRodape("`: voltar");
+    desenharRodape(", / : telas  `: Buddy");
 }
 
 void renderizarAplicativo(const char* titulo, const char* linha1,
@@ -1662,6 +1664,7 @@ void setup() {
     calendarSettings.begin(GOOGLE_CALENDAR_ENABLED,
                            GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
+    NativeApps::loadTasks(memoriaBuddy);
     const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
     const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
     const bool metricasV1Salvas = memoriaBuddy.getBool("buddy_stats_v1", false);
@@ -1943,6 +1946,10 @@ void loop() {
                 }
                 redesenhar = true;
             }
+        } else if (stateMachine.estaNoPainelHorizontal() &&
+                   (leftArrow || rightArrow)) {
+            stateMachine.navegarPainelHorizontal(rightArrow ? 1 : -1);
+            redesenhar = true;
         } else if (tela == TELA_EVENTOS) {
             const uint8_t count = googleCalendar.eventCount();
             if (keyR || KeyboardControls::character(teclas, 'r')) {
@@ -1996,10 +2003,6 @@ void loop() {
                 bleKeyboardStartFailed = !bleKeyboard.start();
             }
             redesenhar = true;
-        } else if (stateMachine.estaNoPainelHorizontal() &&
-                   (leftArrow || rightArrow)) {
-            stateMachine.navegarPainelHorizontal(rightArrow ? 1 : -1);
-            redesenhar = true;
         } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
             tela != TELA_BLE_KEYBOARD &&
             (teclas.tab || (tela != TELA_MENU &&
@@ -2038,9 +2041,6 @@ void loop() {
                         rotinaBarulhoAmbiente.pauseForPlayback();
                         registrarReacaoApp(FACE_FOCADO, PHRASES_MUSIC);
                         NativeApps::tunerBegin();
-                        break;
-                    case TELA_TAREFAS:
-                        NativeApps::loadTasks(memoriaBuddy);
                         break;
                     default:
                         break;

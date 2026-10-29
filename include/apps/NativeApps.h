@@ -505,6 +505,8 @@ inline void saveTasks(Preferences& prefs) {
 template <typename Keys>
 inline void drawTasks(const Keys& keys) {
     frame("LISTA DE TAREFAS");
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString("3/4", 226, 9);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (taskEditing) {
         M5Cardputer.Display.drawString("Nova tarefa:", 14, 34);
@@ -528,7 +530,9 @@ inline void drawTasks(const Keys& keys) {
         if (title.length() > 33) title = title.substring(0, 30) + "...";
         M5Cardputer.Display.drawString(title, 15, y);
     }
-    footer(";/.: mover ENTER: feito A: nova R: apagar");
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString("ENTER feito  A nova  R apagar", 120, 103);
+    footer(", / : telas  ; / . : rolar");
 }
 
 inline bool tasksEditing() { return taskEditing; }
