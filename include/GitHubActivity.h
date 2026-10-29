@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <string.h>
+#include "BootTrace.h"
 
 struct GitHubUpdate {
     uint8_t completedMilestones;
@@ -102,6 +103,7 @@ public:
         int statusCode = 0;
         switch (syncStage_) {
             case SYNC_OWN_EVENTS:
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS;
                 if (!fetch("events", token, document, statusCode)) {
                     failSync(statusCode, now, result);
                     return true;
@@ -113,6 +115,7 @@ public:
                 return false;
 
             case SYNC_RECEIVED_EVENTS:
+                bootTraceStage = BOOT_TRACE_GITHUB_RECEIVED_EVENTS;
                 if (!fetch("received_events", token, document, statusCode)) {
                     failSync(statusCode, now, result);
                     return true;
@@ -363,6 +366,7 @@ private:
     }
 
     void finishSync(uint32_t now, GitHubUpdate& result) {
+        bootTraceStage = BOOT_TRACE_GITHUB_FINISH;
         lastSuccess_ = now;
         hasSuccess_ = true;
         lastHttpStatus_ = HTTP_CODE_OK;
@@ -378,6 +382,7 @@ private:
     bool fetchRepositoryPage(const String& token, uint32_t now,
                             DynamicJsonDocument& document,
                             GitHubUpdate& result) {
+        bootTraceStage = BOOT_TRACE_GITHUB_REPOSITORIES;
         const String url = String("https://api.github.com/user/repos") +
             "?per_page=" + String(REPOSITORIES_PER_PAGE) +
             "&page=" + String(repositoryPage_) + "&sort=updated";
@@ -422,6 +427,7 @@ private:
                                   bool notificationsEnabled, uint32_t now,
                                   DynamicJsonDocument& document,
                                   GitHubUpdate& result) {
+        bootTraceStage = BOOT_TRACE_GITHUB_WORKFLOWS;
         const RepositoryRef& repo = repositories_[repositoryIndex_];
         const String url = String("https://api.github.com/repos/") +
             repo.fullName + "/actions/runs?per_page=10&status=completed";
@@ -444,6 +450,7 @@ private:
                               bool notificationsEnabled, uint32_t now,
                               DynamicJsonDocument& document,
                               GitHubUpdate& result) {
+        bootTraceStage = BOOT_TRACE_GITHUB_PULL_REQUESTS;
         const RepositoryRef& repo = repositories_[repositoryIndex_];
         const String url = String("https://api.github.com/repos/") +
             repo.fullName +

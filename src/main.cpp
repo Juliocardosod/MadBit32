@@ -21,6 +21,7 @@
 #include "WifiSettings.h"
 #include "SystemSettings.h"
 #include "WeatherSettings.h"
+#include "BootTrace.h"
 #include "CalendarConfig.h"
 #include "DeviceCredentials.h"
 #include "CalendarSettings.h"
@@ -63,30 +64,13 @@ bool somInicialTocado = false;
 const uint32_t AUDIO_TRACE_MAGIC = 0x41554432UL;
 RTC_NOINIT_ATTR uint32_t audioTraceMagic;
 RTC_NOINIT_ATTR bool audioInterrompidoPorReset;
-enum BootTraceStage : uint8_t {
-    BOOT_TRACE_NONE = 0,
-    BOOT_TRACE_SERIAL = 1,
-    BOOT_TRACE_M5 = 2,
-    BOOT_TRACE_WIFI_INIT = 3,
-    BOOT_TRACE_SETTINGS = 4,
-    BOOT_TRACE_MIC = 5,
-    BOOT_TRACE_DISPLAY = 6,
-    BOOT_TRACE_READY = 7,
-    BOOT_TRACE_LOOP = 8,
-    BOOT_TRACE_WIFI_WAIT = 9,
-    BOOT_TRACE_WIFI_CONNECTED = 10,
-    BOOT_TRACE_WEATHER = 11,
-    BOOT_TRACE_CALENDAR = 12,
-    BOOT_TRACE_GITHUB = 13,
-    BOOT_TRACE_AUDIO = 14
-};
 const uint32_t BOOT_TRACE_MAGIC = 0x4D423332UL;
 RTC_NOINIT_ATTR uint32_t bootTraceMagic;
 RTC_NOINIT_ATTR uint32_t bootTraceCount;
-RTC_NOINIT_ATTR uint8_t bootTraceStage;
+RTC_NOINIT_ATTR BootTraceStage bootTraceStage;
 RTC_NOINIT_ATTR uint8_t bootTraceWifiStatus;
 uint32_t bootCountThisRun = 0;
-uint8_t previousBootStage = BOOT_TRACE_NONE;
+BootTraceStage previousBootStage = BOOT_TRACE_NONE;
 uint8_t previousBootWifiStatus = 0xFF;
 esp_reset_reason_t currentResetReason = ESP_RST_UNKNOWN;
 bool bateriaBaixaNotificada = false;
@@ -173,7 +157,7 @@ const int HOME_BUDDY_Y = 4;
 int64_t minutoRelogioInicioExibido = -2;
 bool relogioInicioSincronizado = false;
 
-const char* nomeEtapaBoot(uint8_t stage) {
+const char* nomeEtapaBoot(BootTraceStage stage) {
     switch (stage) {
         case BOOT_TRACE_SERIAL: return "Serial";
         case BOOT_TRACE_M5: return "M5.begin";
@@ -189,6 +173,13 @@ const char* nomeEtapaBoot(uint8_t stage) {
         case BOOT_TRACE_CALENDAR: return "consulta agenda";
         case BOOT_TRACE_GITHUB: return "consulta GitHub";
         case BOOT_TRACE_AUDIO: return "som/notificacao";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS: return "GitHub: eventos proprios";
+        case BOOT_TRACE_GITHUB_RECEIVED_EVENTS: return "GitHub: eventos recebidos";
+        case BOOT_TRACE_GITHUB_REPOSITORIES: return "GitHub: lista repositorios";
+        case BOOT_TRACE_GITHUB_WORKFLOWS: return "GitHub: Actions";
+        case BOOT_TRACE_GITHUB_PULL_REQUESTS: return "GitHub: pull requests";
+        case BOOT_TRACE_GITHUB_FINISH: return "GitHub: finalizar sync";
+        case BOOT_TRACE_GITHUB_RESULT: return "GitHub: processar resultado";
         default: return "desconhecida";
     }
 }
@@ -2016,14 +2007,13 @@ void loop() {
         githubSettings.enabled() && githubSettings.configured() &&
         githubActivity.pollDue(millis(), githubSettings.intervalMinutes())) {
         bootTraceStage = BOOT_TRACE_GITHUB;
-        const bool micEstavaAtivo = rotinaBarulhoAmbiente.pauseForPlayback();
         GitHubUpdate atualizacaoGitHub;
         githubActivity.update(
             githubSettings.token(), githubSettings.enabled(),
             githubSettings.notificationsEnabled(), githubSettings.xpEnabled(),
             wifiConectado, githubSettings.intervalMinutes(), millis(),
             atualizacaoGitHub);
-        rotinaBarulhoAmbiente.resumeAfterPlayback(micEstavaAtivo);
+        bootTraceStage = BOOT_TRACE_GITHUB_RESULT;
 
         if (atualizacaoGitHub.hasNotice) {
             eventoGitHubRecente = atualizacaoGitHub.noticeTitle + " " +
