@@ -186,6 +186,10 @@ const char* nomeEtapaBoot(BootTraceStage stage) {
             return "GH proprios: analisar JSON";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_PROCESS:
             return "GH proprios: processar eventos";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_ALLOC:
+            return "GH proprios: memoria JSON";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_FILTER:
+            return "GH proprios: filtro JSON";
         default: return "desconhecida";
     }
 }

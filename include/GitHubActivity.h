@@ -99,12 +99,22 @@ public:
 
         // Avanca uma requisicao HTTPS por chamada. Assim o loop do Cardputer
         // pode retornar e alimentar o watchdog entre etapas da sincronizacao.
-        DynamicJsonDocument document(32768);
+        const size_t documentCapacity = syncStage_ == SYNC_OWN_EVENTS
+            ? 12288 : 32768;
+        if (syncStage_ == SYNC_OWN_EVENTS) {
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_ALLOC;
+        }
+        DynamicJsonDocument document(documentCapacity);
+        if (document.capacity() < documentCapacity) {
+            failSync(-3, now, result);
+            return true;
+        }
         int statusCode = 0;
         switch (syncStage_) {
             case SYNC_OWN_EVENTS:
                 bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP;
-                if (!fetch("events", token, document, statusCode)) {
+                if (!fetch("events", token, document, statusCode,
+                           FILTER_OWN_EVENTS)) {
                     failSync(statusCode, now, result);
                     return true;
                 }
@@ -117,7 +127,8 @@ public:
 
             case SYNC_RECEIVED_EVENTS:
                 bootTraceStage = BOOT_TRACE_GITHUB_RECEIVED_EVENTS;
-                if (!fetch("received_events", token, document, statusCode)) {
+                if (!fetch("received_events", token, document, statusCode,
+                           FILTER_RECEIVED_EVENTS)) {
                     failSync(statusCode, now, result);
                     return true;
                 }
@@ -151,7 +162,8 @@ public:
 
 private:
     enum FilterKind {
-        FILTER_EVENTS,
+        FILTER_OWN_EVENTS,
+        FILTER_RECEIVED_EVENTS,
         FILTER_REPOSITORIES,
         FILTER_WORKFLOWS,
         FILTER_PULL_REQUESTS
@@ -199,10 +211,11 @@ private:
     GitHubUpdate pendingResult_;
 
     bool fetch(const char* feed, const String& token,
-               DynamicJsonDocument& document, int& statusCode) {
+               DynamicJsonDocument& document, int& statusCode,
+               FilterKind filterKind) {
         const String url = String("https://api.github.com/users/") + USERNAME +
-            "/" + feed + "?per_page=30";
-        return fetchUrl(url, token, document, statusCode, FILTER_EVENTS);
+            "/" + feed + "?per_page=20";
+        return fetchUrl(url, token, document, statusCode, filterKind);
     }
 
     bool fetchUrl(const String& url, const String& token,
@@ -230,11 +243,16 @@ private:
             return false;
         }
 
-        if (filterKind == FILTER_EVENTS) {
-            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_JSON;
-        }
         StaticJsonDocument<2048> filter;
-        if (filterKind == FILTER_EVENTS) {
+        if (filterKind == FILTER_OWN_EVENTS) {
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_FILTER;
+            JsonObject event = filter[0].to<JsonObject>();
+            event["id"] = true;
+            event["type"] = true;
+            event["payload"]["action"] = true;
+            event["payload"]["issue"]["pull_request"]["url"] = true;
+            event["payload"]["pull_request"]["merged"] = true;
+        } else if (filterKind == FILTER_RECEIVED_EVENTS) {
             JsonObject event = filter[0].to<JsonObject>();
             event["id"] = true;
             event["type"] = true;
@@ -270,6 +288,9 @@ private:
             pull["requested_reviewers"] = true;
         }
 
+        if (filterKind == FILTER_OWN_EVENTS) {
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_JSON;
+        }
         const DeserializationError error = deserializeJson(
             document, http.getStream(), DeserializationOption::Filter(filter));
         http.end();
@@ -646,8 +667,10 @@ private:
         } else if (statusCode == 403) {
             status_ = "Permissao ausente ou limite API";
         } else if (statusCode < 0) {
-            status_ = statusCode == -2
-                ? "Resposta GitHub invalida" : "Falha HTTPS ao GitHub";
+            status_ = statusCode == -3
+                ? "Memoria insuficiente GitHub"
+                : statusCode == -2 ? "Resposta GitHub invalida"
+                                   : "Falha HTTPS ao GitHub";
         } else {
             status_ = String("GitHub HTTP ") + statusCode;
         }
