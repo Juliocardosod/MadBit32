@@ -74,7 +74,8 @@ enum BootTraceStage : uint8_t {
     BOOT_TRACE_WIFI_CONNECTED = 10,
     BOOT_TRACE_WEATHER = 11,
     BOOT_TRACE_CALENDAR = 12,
-    BOOT_TRACE_GITHUB = 13
+    BOOT_TRACE_GITHUB = 13,
+    BOOT_TRACE_AUDIO = 14
 };
 const uint32_t BOOT_TRACE_MAGIC = 0x4D423332UL;
 RTC_DATA_ATTR uint32_t bootTraceMagic = 0;
@@ -152,6 +153,7 @@ uint8_t falhasInternetConsecutivas = 0;
 bool wifiEstadoMonitorInicializado = false;
 bool wifiConectadoCandidato = false;
 bool wifiConectadoEstavel = false;
+bool wifiPrimeiraConexaoObservada = false;
 uint32_t wifiCandidatoDesde = 0;
 uint32_t ultimoCheckClimaProcessado = 0;
 uint32_t ultimoCheckAgendaProcessado = 0;
@@ -183,6 +185,7 @@ const char* nomeEtapaBoot(uint8_t stage) {
         case BOOT_TRACE_WEATHER: return "consulta clima";
         case BOOT_TRACE_CALENDAR: return "consulta agenda";
         case BOOT_TRACE_GITHUB: return "consulta GitHub";
+        case BOOT_TRACE_AUDIO: return "som/notificacao";
         default: return "desconhecida";
     }
 }
@@ -246,6 +249,7 @@ bool solicitarArpejo(BuddyArpeggio som, uint32_t agora) {
         audioBloqueadoAposReset) {
         return false;
     }
+    bootTraceStage = BOOT_TRACE_AUDIO;
     // RTC RAM sobrevive a reset por software sem gravar flash a cada aviso.
     // Se a execução reiniciar no meio do I2S, o próximo boot omite o riff.
     audioInterrompidoPorReset = true;
@@ -1922,7 +1926,10 @@ void loop() {
         static_cast<int32_t>(agoraAudio - somInicialAgendadoPara) >= 0 &&
         stateMachine.getEstado() == TELA_PRINCIPAL) {
         somInicialTocado = true;
-        solicitarArpejo(ARPEGGIO_BOOT, agoraAudio);
+        // Evita ligar o alto-falante enquanto o Wi-Fi ainda negocia a conexao.
+        if (wifiSettings.status() == WL_DISCONNECTED) {
+            solicitarArpejo(ARPEGGIO_BOOT, agoraAudio);
+        }
     }
     atualizarProgressoPomodoro();
     atualizarProgressoAfinador();
@@ -2062,17 +2069,25 @@ void loop() {
     haviaEventoRelevante = haEventoRelevante;
     const bool wifiMudou = atualizarTransicaoWifi(wifiConectado, millis());
     if (wifiMudou) {
+        bool tocarSomTransicaoWifi = false;
         if (wifiConectadoEstavel) {
+            tocarSomTransicaoWifi = wifiPrimeiraConexaoObservada;
+            wifiPrimeiraConexaoObservada = true;
             weatherDisplay.refreshAfterReconnect();
             googleCalendar.refreshAfterReconnect();
             githubActivity.refreshAfterReconnect();
             mostrarAvisoBuddy("WI-FI", "CONECTADO", GREEN, 5000UL);
             somWifiEmFila = ARPEGGIO_WIFI_UP;
         } else {
+            tocarSomTransicaoWifi = wifiPrimeiraConexaoObservada;
             mostrarAvisoBuddy("WI-FI", "SEM REDE", RED, 5000UL);
             somWifiEmFila = ARPEGGIO_WIFI_DOWN;
         }
-        solicitarSomNotificacao(somWifiEmFila, somWifiPendente, millis());
+        if (tocarSomTransicaoWifi) {
+            solicitarSomNotificacao(somWifiEmFila, somWifiPendente, millis());
+        } else {
+            somWifiPendente = false;
+        }
         if (stateMachine.getEstado() == TELA_PRINCIPAL) {
             escolherReacao(FACE_CURIOSO, PHRASES_DEV);
         } else {
