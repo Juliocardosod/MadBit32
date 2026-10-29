@@ -9,8 +9,8 @@ int main() {
 
     const EstadoTela carousel[] = {
         TELA_PREVISAO,
-        TELA_TAREFAS,
         TELA_EVENTOS,
+        TELA_TAREFAS,
         TELA_PRINCIPAL
     };
     for (EstadoTela page : carousel) {
@@ -20,8 +20,8 @@ int main() {
     }
 
     const EstadoTela reverseCarousel[] = {
-        TELA_EVENTOS,
         TELA_TAREFAS,
+        TELA_EVENTOS,
         TELA_PREVISAO,
         TELA_PRINCIPAL
     };
@@ -45,13 +45,13 @@ int main() {
         TELA_STATUS,
         TELA_CONFIGURACOES,
         TELA_POMODORO,
+        TELA_CALENDARIO,
         TELA_ORACULO,
         TELA_AFINADOR,
         TELA_RUIDO,
         TELA_REDE,
         TELA_BLE,
-        TELA_BLE_KEYBOARD,
-        TELA_CALENDARIO
+        TELA_BLE_KEYBOARD
     };
     for (int i = 0; i < StateMachine::NUM_OPCOES_MENU; ++i) {
         assert(nav.getOpcaoSelecionada() == i);

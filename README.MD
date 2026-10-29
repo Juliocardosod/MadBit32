@@ -17,11 +17,12 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 
 - Rostos verdes em estilo de contorno; as expressões irônicas originais são o padrão.
 - Reações a carinho, interação, bateria, horário, clima, conectividade, agenda, ruído e aplicativos.
+- Controles de rotinas em **Menu > Configurações > Rotinas** para ativar/desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria. As preferências ficam salvas no dispositivo.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
-- Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, tarefas e eventos de hoje. As telas de tarefas e eventos não aparecem mais no menu.
+- Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje e tarefas. As telas de tarefas e eventos não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
-- Aplicativo **Calendário** no menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
+- Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
 
 ### Áudio e produtividade
 
@@ -31,12 +32,12 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
 - Oráculo do Rock, lista de tarefas, eventos de hoje e scanner BLE.
 - Teclado BLE HID para usar o Cardputer como teclado Bluetooth.
-- Tela de status com diagnóstico, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas e notas acertadas no afinador.
+- Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas e notas acertadas no afinador.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
 
 ### Clima
 
-O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem chave de API. Configure a cidade em **Menu > Configurações > Aplicativos > Clima**; o padrão é São Paulo, SP. Com Wi-Fi conectado, o firmware busca as condições atuais e a previsão diária de cinco dias e atualiza os dados a cada 15 minutos. A tela principal também mostra a temperatura e o ícone do clima.
+O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem chave de API. Configure a cidade em **Menu > Configurações > Aplicativos > Clima**; o padrão é São Paulo, SP. Ative ou desative as consultas automáticas e os avisos em **Configurações > Rotinas > Avisos de clima**. A tela de previsão ainda pode ser aberta manualmente quando a rotina está desligada. Com a rotina ativa e Wi-Fi conectado, o firmware busca as condições atuais e a previsão diária de cinco dias, atualizando os dados a cada 15 minutos. A tela principal também mostra a temperatura e o ícone do clima.
 
 ### Wi-Fi e preferências do dispositivo
 
@@ -51,7 +52,7 @@ A integração consulta os eventos do dia por meio de um Web App do Google Apps 
 3. Execute `authorizeCalendar` e conceda a permissão de leitura da agenda.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
 5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. Preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave definida no passo 2.
-6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Aplicativos > Google Agenda** para ativar ou desativar os avisos e definir o intervalo de consulta entre 1 e 60 minutos. Os eventos de hoje continuam na última tela do carrossel lateral. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que os avisos estejam desativados: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Esses dados não substituem a lista diária usada pelos avisos.
+6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Rotinas > Avisos da Agenda** para ativar ou desativar sincronização e avisos de eventos. O intervalo de consulta, entre 1 e 60 minutos, continua em **Configurações > Aplicativos > Google Agenda**. Os eventos de hoje aparecem no carrossel lateral enquanto a rotina está ativa. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que a rotina esteja desativada: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Esses dados não substituem a lista diária usada pelos avisos.
 
 `GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
 
@@ -65,7 +66,7 @@ Em **Menu > Configurações > Armazenamento USB**, o Cardputer pode compartilhar
 | --- | --- |
 | `ENTER` | Abrir menu ou confirmar a opção selecionada |
 | Setas `↑` / `↓` ou `;` / `.` | Navegar em menus e listas |
-| Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → tarefas → eventos; a navegação dá a volta |
+| Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → eventos → tarefas; a navegação dá a volta |
 | `;` / `.` nas telas de tarefas e eventos | Navegar pela lista |
 | `FN` + `←` / `→` no Calendário | Mudar de mês |
 | `←` / `→` no Calendário | Mudar o dia selecionado |
@@ -102,6 +103,7 @@ include/           Configurações, tela, teclado, microfone, áudio e rotinas
 include/apps/      Aplicativos nativos, incluindo afinador, tarefas e BLE
 include/personality/ Rostos, frases, progresso, bateria e sons do Buddy
 include/routines/  Rotina de ruído e classificação do microfone
+scripts/           Integração da versão VERSION ao build do PlatformIO
 src/main.cpp       Inicialização, navegação e integração das telas
 test_host/         Testes de lógica que podem rodar no computador
 assets/            Imagens de referência das expressões
@@ -117,7 +119,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário. Esta PR avança para `0.4.0` com o gerenciamento de várias redes Wi-Fi. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; e a `0.4.0`, o gerenciamento de várias redes Wi-Fi. Esta PR avança para `0.5.0` com controles de rotinas, o novo carrossel e a versão exibida no status. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 
