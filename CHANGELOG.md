@@ -2,6 +2,14 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.3.0]
+
+### Adicionado
+
+- Aplicativo Calendário no menu, com navegação por mês, dia e semana.
+- Dias com eventos destacados no calendário mensal e consulta dos eventos do dia selecionado.
+- API v4 do Apps Script para resumos mensais e detalhes por data, preservando a API v3 usada pelos avisos diários.
+
 ## [0.2.0]
 
 ### Adicionado

@@ -21,6 +21,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Cor do Buddy configurável no menu.
 - Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, tarefas e eventos de hoje. As telas de tarefas e eventos não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
+- Aplicativo **Calendário** no menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
 
 ### Áudio e produtividade
 
@@ -45,12 +46,12 @@ Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e d
 
 A integração consulta os eventos do dia por meio de um Web App do Google Apps Script. O Cardputer não recebe a senha da conta Google. Configure o serviço assim:
 
-1. Crie um projeto em [script.google.com](https://script.google.com/) e copie `google_calendar/Code.gs` para o editor.
+1. Crie um projeto em [script.google.com](https://script.google.com/) e copie `google_calendar/Code.gs` para o editor. A versão atual mantém a consulta diária v3 para os avisos e inclui os modos v4 de resumo mensal e eventos por data usados pelo aplicativo Calendário.
 2. Em **Project Settings > Script properties**, crie `CALENDAR_DEVICE_KEY` com uma chave longa e aleatória. Guarde-a como segredo.
 3. Execute `authorizeCalendar` e conceda a permissão de leitura da agenda.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
 5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. Preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave definida no passo 2.
-6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Aplicativos > Google Agenda** para ativar ou desativar os avisos e definir o intervalo de consulta entre 1 e 60 minutos. Os eventos do dia ficam na última tela do carrossel lateral.
+6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Aplicativos > Google Agenda** para ativar ou desativar os avisos e definir o intervalo de consulta entre 1 e 60 minutos. Os eventos de hoje continuam na última tela do carrossel lateral. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que os avisos estejam desativados: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Esses dados não substituem a lista diária usada pelos avisos.
 
 `GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
 
@@ -66,6 +67,12 @@ Em **Menu > Configurações > Armazenamento USB**, o Cardputer pode compartilhar
 | Setas `↑` / `↓` ou `;` / `.` | Navegar em menus e listas |
 | Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → tarefas → eventos; a navegação dá a volta |
 | `;` / `.` nas telas de tarefas e eventos | Navegar pela lista |
+| `FN` + `←` / `→` no Calendário | Mudar de mês |
+| `←` / `→` no Calendário | Mudar o dia selecionado |
+| `↑` / `↓` no mês do Calendário | Mover a seleção uma semana |
+| `ENTER` no Calendário | Abrir os eventos do dia; em detalhes, voltar ao mês |
+| `;` / `.` nos eventos do Calendário | Rolar a lista de eventos |
+| `R` no Calendário | Atualizar o mês ou o dia exibido |
 | `A` / `R` na tela de tarefas | Adicionar / remover tarefa |
 | `R` na tela de eventos | Atualizar os eventos |
 | `ESC` ou tecla `` ` `` | Voltar |
@@ -110,7 +117,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. Esta PR avança para `0.2.0`; as PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; esta PR avança para `0.3.0` com o aplicativo Calendário. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 

@@ -21,6 +21,7 @@
 #include "WeatherSettings.h"
 #include "CalendarConfig.h"
 #include "CalendarSettings.h"
+#include "CalendarBrowser.h"
 #include "UsbMassStorage.h"
 #include "WeatherDisplay.h"
 #include "GoogleCalendar.h"
@@ -36,6 +37,7 @@ WifiSettings wifiSettings;
 SystemSettings systemSettings;
 WeatherSettings weatherSettings;
 CalendarSettings calendarSettings;
+CalendarBrowser calendarBrowser;
 WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
 String mensagemEventoAgenda;
@@ -300,7 +302,8 @@ const char* const opcoesMenu[] = {
     "Monitor de ruido",
     "Diagnostico de rede",
     "Scanner BLE",
-    "Teclado BLE"
+    "Teclado BLE",
+    "Calendario"
 };
 static_assert(sizeof(opcoesMenu) / sizeof(opcoesMenu[0]) ==
                   StateMachine::NUM_OPCOES_MENU,
@@ -1372,6 +1375,119 @@ void renderizarEventosHoje() {
     desenharRodape(", / : telas  `: Buddy");
 }
 
+void renderizarCalendario() {
+    const CalendarDate& selecionada = calendarBrowser.selectedDate();
+    if (calendarBrowser.status() == "Aguardando horario NTP") {
+        desenharMoldura("CALENDARIO");
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawCenterString("Aguardando horario NTP", 120, 58);
+        desenharRodape("ESC: menu");
+        return;
+    }
+    if (calendarBrowser.view() == CalendarBrowser::DAY_VIEW) {
+        desenharMoldura("EVENTOS DO DIA");
+        char data[16];
+        snprintf(data, sizeof(data), "%02u/%02u/%04u",
+                 static_cast<unsigned int>(selecionada.day),
+                 static_cast<unsigned int>(selecionada.month),
+                 static_cast<unsigned int>(selecionada.year));
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawRightString(data, 226, 9);
+
+        if (!calendarBrowser.dayLoaded()) {
+            M5Cardputer.Display.setTextColor(WHITE, BLACK);
+            M5Cardputer.Display.drawCenterString(calendarBrowser.status(), 120, 57);
+        } else if (!calendarBrowser.eventCount()) {
+            M5Cardputer.Display.setTextColor(WHITE, BLACK);
+            M5Cardputer.Display.drawCenterString("Nenhum evento neste dia", 120, 57);
+        } else {
+            const uint8_t count = calendarBrowser.eventCount();
+            const uint8_t first = calendarBrowser.firstEvent();
+            for (uint8_t row = 0; row < 4 && first + row < count; ++row) {
+                const CalendarBrowser::Event* event =
+                    calendarBrowser.eventAt(first + row);
+                if (!event) continue;
+                String titulo = event->title;
+                if (titulo.length() > 24) titulo = titulo.substring(0, 21) + "...";
+                M5Cardputer.Display.setTextColor(CYAN, BLACK);
+                M5Cardputer.Display.drawString(event->time, 12, 31 + row * 17);
+                M5Cardputer.Display.setTextColor(WHITE, BLACK);
+                M5Cardputer.Display.drawString(titulo, 66, 31 + row * 17);
+            }
+        }
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        const String status = calendarBrowser.status();
+        if (status == "Eventos carregados" || status == "Nenhum evento" ||
+            status == "Eventos em cache") {
+            M5Cardputer.Display.drawString(
+                String(calendarBrowser.eventCount()
+                           ? calendarBrowser.firstEvent() + 1 : 0) +
+                    "/" + String(calendarBrowser.eventCount()) + " eventos",
+                12, 103);
+        } else {
+            M5Cardputer.Display.drawString(status, 12, 103);
+        }
+        desenharRodape("FN+,/. mes  ,/. dia  ;/. rolar");
+        return;
+    }
+
+    desenharMoldura("CALENDARIO");
+    static const char* const meses[] = {
+        "JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO",
+        "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"
+    };
+    char tituloMes[24];
+    snprintf(tituloMes, sizeof(tituloMes), "%s %u", meses[selecionada.month - 1],
+             static_cast<unsigned int>(selecionada.year));
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawCenterString(tituloMes, 120, 25);
+
+    static const char* const diasSemana[] = {"D", "S", "T", "Q", "Q", "S", "S"};
+    for (uint8_t coluna = 0; coluna < 7; ++coluna) {
+        const int centro = 21 + coluna * 33;
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawCenterString(diasSemana[coluna], centro, 31);
+    }
+
+    const uint8_t primeiroDia = calendarWeekday(
+        selecionada.year, selecionada.month, 1);
+    const uint8_t diasNoMes = calendarDaysInMonth(
+        selecionada.year, selecionada.month);
+    for (uint8_t dia = 1; dia <= diasNoMes; ++dia) {
+        const uint8_t indice = primeiroDia + dia - 1;
+        const uint8_t coluna = indice % 7;
+        const uint8_t linha = indice / 7;
+        const int centroX = 21 + coluna * 33;
+        const int centroY = 41 + linha * 10;
+        const bool escolhido = dia == selecionada.day;
+        const uint8_t eventos = calendarBrowser.eventCountForDay(dia);
+        if (escolhido) {
+            M5Cardputer.Display.drawRoundRect(
+                centroX - 12, centroY - 2, 24, 12, 2, YELLOW);
+        }
+        M5Cardputer.Display.setTextColor(
+            eventos ? CYAN : (escolhido ? YELLOW : WHITE), BLACK);
+        M5Cardputer.Display.drawCenterString(String(dia), centroX, centroY);
+        if (eventos) {
+            M5Cardputer.Display.drawPixel(centroX, centroY + 8, YELLOW);
+        }
+    }
+
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    const String status = calendarBrowser.status();
+    if (calendarBrowser.monthLoaded() &&
+        (status == "Mes carregado" || status == "Mes em cache")) {
+        const uint8_t eventos = calendarBrowser.eventCountForDay(selecionada.day);
+        M5Cardputer.Display.drawString(
+            String(selecionada.day) + "/" + String(selecionada.month) +
+                "  " + String(eventos) + " evento(s)",
+            12, 103);
+    } else {
+        M5Cardputer.Display.drawString(status, 12, 103);
+    }
+    desenharRodape("FN+,/. mes  ,/. dia  ;/. sem  ENTER");
+}
+
 void renderizarAplicativo(const char* titulo, const char* linha1,
                           const char* linha2) {
     desenharMoldura(titulo);
@@ -1418,6 +1534,9 @@ void renderizarTela() {
             break;
         case TELA_EVENTOS:
             renderizarEventosHoje();
+            break;
+        case TELA_CALENDARIO:
+            renderizarCalendario();
             break;
         case TELA_POMODORO:
             NativeApps::drawPomodoro(millis());
@@ -1844,6 +1963,10 @@ void loop() {
         GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
         calendarSettings.enabled(), wifiConectado,
         calendarSettings.intervalMinutes(), millis());
+    const bool calendarioBrowserMudou =
+        stateMachine.getEstado() == TELA_CALENDARIO &&
+        calendarBrowser.update(GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
+                               wifiConectado);
     atualizarEstadoInternet(wifiConectado);
     memorizarDiaComAgenda();
     avisarProximoEvento(millis());
@@ -1861,6 +1984,7 @@ void loop() {
         if (wifiConectadoEstavel) {
             weatherDisplay.refreshAfterReconnect();
             googleCalendar.refreshAfterReconnect();
+            calendarBrowser.refreshAfterReconnect();
             mostrarAvisoBuddy("WI-FI", "CONECTADO", GREEN, 5000UL);
             somWifiEmFila = ARPEGGIO_WIFI_UP;
         } else {
@@ -1874,9 +1998,11 @@ void loop() {
             registrarReacaoApp(FACE_CURIOSO, PHRASES_DEV);
         }
     }
-    if ((climaAtualizado || wifiMudou || agendaMudou || listaAgendaMudou ||
-         iconeAgendaMudou || climaMudouDeVerdade) &&
-        stateMachine.estaNoPainelHorizontal()) {
+    if (calendarioBrowserMudou ||
+        ((climaAtualizado || wifiMudou || agendaMudou || listaAgendaMudou ||
+          iconeAgendaMudou || climaMudouDeVerdade) &&
+         (stateMachine.estaNoPainelHorizontal() ||
+          stateMachine.getEstado() == TELA_CALENDARIO))) {
         renderizarTela();
     }
 
@@ -1930,6 +2056,11 @@ void loop() {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
                                        memoriaBuddy);
             redesenhar = true;
+        } else if (tela == TELA_CALENDARIO &&
+                   calendarBrowser.view() == CalendarBrowser::DAY_VIEW &&
+                   (KeyboardControls::escape(teclas, 0) || keyEscape)) {
+            calendarBrowser.leaveDayView();
+            redesenhar = true;
         } else if (KeyboardControls::escape(teclas, 0) || keyEscape) {
             if (tela != TELA_PRINCIPAL) {
                 if (tela == TELA_BLE) NativeApps::stopBleScan();
@@ -1945,6 +2076,46 @@ void loop() {
                     }
                 }
                 redesenhar = true;
+            }
+        } else if (tela == TELA_CALENDARIO) {
+            const bool moveUp = keyUp || KeyboardControls::up(teclas, 0);
+            const bool moveDown = keyDown || KeyboardControls::down(teclas, 0);
+            if (calendarBrowser.view() == CalendarBrowser::MONTH_VIEW) {
+                if (teclas.fn && leftArrow)
+                    redesenhar = calendarBrowser.moveSelectedMonth(-1);
+                else if (teclas.fn && rightArrow)
+                    redesenhar = calendarBrowser.moveSelectedMonth(1);
+                else if (leftArrow) redesenhar = calendarBrowser.moveSelectedBy(-1);
+                else if (rightArrow) redesenhar = calendarBrowser.moveSelectedBy(1);
+                else if (moveUp) redesenhar = calendarBrowser.moveSelectedBy(-7);
+                else if (moveDown) redesenhar = calendarBrowser.moveSelectedBy(7);
+                else if (teclas.enter) {
+                    calendarBrowser.enterDayView();
+                    redesenhar = true;
+                } else if (keyR || KeyboardControls::character(teclas, 'r')) {
+                    calendarBrowser.requestRefresh();
+                    redesenhar = true;
+                }
+            } else {
+                if (teclas.fn && leftArrow)
+                    redesenhar = calendarBrowser.moveSelectedMonth(-1);
+                else if (teclas.fn && rightArrow)
+                    redesenhar = calendarBrowser.moveSelectedMonth(1);
+                else if (leftArrow) redesenhar = calendarBrowser.moveSelectedBy(-1);
+                else if (rightArrow) redesenhar = calendarBrowser.moveSelectedBy(1);
+                else if (moveUp) {
+                    calendarBrowser.scrollEvents(-1);
+                    redesenhar = true;
+                } else if (moveDown) {
+                    calendarBrowser.scrollEvents(1);
+                    redesenhar = true;
+                } else if (teclas.enter) {
+                    calendarBrowser.leaveDayView();
+                    redesenhar = true;
+                } else if (keyR || KeyboardControls::character(teclas, 'r')) {
+                    calendarBrowser.requestRefresh();
+                    redesenhar = true;
+                }
             }
         } else if (stateMachine.estaNoPainelHorizontal() &&
                    (leftArrow || rightArrow)) {
@@ -2041,6 +2212,9 @@ void loop() {
                         rotinaBarulhoAmbiente.pauseForPlayback();
                         registrarReacaoApp(FACE_FOCADO, PHRASES_MUSIC);
                         NativeApps::tunerBegin();
+                        break;
+                    case TELA_CALENDARIO:
+                        calendarBrowser.open();
                         break;
                     default:
                         break;
