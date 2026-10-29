@@ -2,6 +2,17 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.2.0]
+
+### Adicionado
+
+- Telas de tarefas e eventos de hoje no carrossel horizontal, após Buddy e previsão do tempo.
+- Indicadores de posição e atalhos de navegação nas telas do carrossel.
+
+### Alterado
+
+- Removidos os acessos a tarefas e eventos de hoje do menu principal; as tarefas agora são carregadas durante a inicialização.
+
 ## [0.1.0] — PR #8
 
 ### Adicionado

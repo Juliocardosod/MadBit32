@@ -19,7 +19,8 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Reações a carinho, interação, bateria, horário, clima, conectividade, agenda, ruído e aplicativos.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
-- Painel de previsão do tempo em uma tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. As setas esquerda/direita alternam entre o Buddy e a previsão; o Buddy não aparece na tela do clima.
+- Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, tarefas e eventos de hoje. As telas de tarefas e eventos não aparecem mais no menu.
+- Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
 
 ### Áudio e produtividade
 
@@ -27,7 +28,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - A classificação usa histerese: considera silêncio até 1/4 do nível RMS de referência e entra em barulho a partir de 2/4; duas leituras consecutivas confirmam a mudança.
 - Afinador cromático monofônico. Ao usá-lo, o monitor de ruído pausa para liberar o microfone.
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
-- Oráculo do Rock, lista de tarefas e scanner BLE.
+- Oráculo do Rock, lista de tarefas, eventos de hoje e scanner BLE.
 - Teclado BLE HID para usar o Cardputer como teclado Bluetooth.
 - Tela de status com diagnóstico, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas e notas acertadas no afinador.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
@@ -49,7 +50,7 @@ A integração consulta os eventos do dia por meio de um Web App do Google Apps 
 3. Execute `authorizeCalendar` e conceda a permissão de leitura da agenda.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
 5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. Preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave definida no passo 2.
-6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Aplicativos > Google Agenda** para ativar ou desativar os avisos e definir o intervalo de consulta entre 1 e 60 minutos.
+6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Aplicativos > Google Agenda** para ativar ou desativar os avisos e definir o intervalo de consulta entre 1 e 60 minutos. Os eventos do dia ficam na última tela do carrossel lateral.
 
 `GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
 
@@ -63,7 +64,10 @@ Em **Menu > Configurações > Armazenamento USB**, o Cardputer pode compartilhar
 | --- | --- |
 | `ENTER` | Abrir menu ou confirmar a opção selecionada |
 | Setas `↑` / `↓` ou `;` / `.` | Navegar em menus e listas |
-| Setas `←` / `→` ou `,` / `/` | Alternar entre a tela do Buddy e a previsão do tempo |
+| Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → tarefas → eventos; a navegação dá a volta |
+| `;` / `.` nas telas de tarefas e eventos | Navegar pela lista |
+| `A` / `R` na tela de tarefas | Adicionar / remover tarefa |
+| `R` na tela de eventos | Atualizar os eventos |
 | `ESC` ou tecla `` ` `` | Voltar |
 | `S` ou `TAB` | Abrir o status |
 | Botão lateral G0 | Fazer carinho; pressão longa ou toque duplo intensifica a reação |
@@ -106,7 +110,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A adoção começa com `0.1.0`, nesta PR da tela de previsão. As PRs anteriores estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. Esta PR avança para `0.2.0`; as PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 
