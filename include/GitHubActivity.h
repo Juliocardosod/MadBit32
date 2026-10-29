@@ -103,11 +103,12 @@ public:
         int statusCode = 0;
         switch (syncStage_) {
             case SYNC_OWN_EVENTS:
-                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS;
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP;
                 if (!fetch("events", token, document, statusCode)) {
                     failSync(statusCode, now, result);
                     return true;
                 }
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_PROCESS;
                 processOwnEvents(document.as<JsonArray>(), xpEnabled,
                                  pendingResult_);
                 syncStage_ = SYNC_RECEIVED_EVENTS;
@@ -229,6 +230,9 @@ private:
             return false;
         }
 
+        if (filterKind == FILTER_EVENTS) {
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_JSON;
+        }
         StaticJsonDocument<2048> filter;
         if (filterKind == FILTER_EVENTS) {
             JsonObject event = filter[0].to<JsonObject>();

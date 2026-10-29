@@ -180,6 +180,12 @@ const char* nomeEtapaBoot(BootTraceStage stage) {
         case BOOT_TRACE_GITHUB_PULL_REQUESTS: return "GitHub: pull requests";
         case BOOT_TRACE_GITHUB_FINISH: return "GitHub: finalizar sync";
         case BOOT_TRACE_GITHUB_RESULT: return "GitHub: processar resultado";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP:
+            return "GH proprios: HTTPS";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_JSON:
+            return "GH proprios: analisar JSON";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_PROCESS:
+            return "GH proprios: processar eventos";
         default: return "desconhecida";
     }
 }
