@@ -2,6 +2,7 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include <esp_attr.h>
+#include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <time.h>
 #include "KeyboardControls.h"
@@ -64,14 +65,18 @@ bool somInicialTocado = false;
 const uint32_t AUDIO_TRACE_MAGIC = 0x41554432UL;
 RTC_NOINIT_ATTR uint32_t audioTraceMagic;
 RTC_NOINIT_ATTR bool audioInterrompidoPorReset;
-const uint32_t BOOT_TRACE_MAGIC = 0x4D423332UL;
+const uint32_t BOOT_TRACE_MAGIC = 0x4D423333UL;
 RTC_NOINIT_ATTR uint32_t bootTraceMagic;
 RTC_NOINIT_ATTR uint32_t bootTraceCount;
 RTC_NOINIT_ATTR BootTraceStage bootTraceStage;
 RTC_NOINIT_ATTR uint8_t bootTraceWifiStatus;
+RTC_NOINIT_ATTR uint32_t bootTraceFreeHeapBytes;
+RTC_NOINIT_ATTR uint32_t bootTraceLargestHeapBlockBytes;
 uint32_t bootCountThisRun = 0;
 BootTraceStage previousBootStage = BOOT_TRACE_NONE;
 uint8_t previousBootWifiStatus = 0xFF;
+uint32_t previousBootFreeHeapBytes = 0;
+uint32_t previousBootLargestHeapBlockBytes = 0;
 esp_reset_reason_t currentResetReason = ESP_RST_UNKNOWN;
 bool bateriaBaixaNotificada = false;
 uint32_t audioCooldownAte = 0;
@@ -198,6 +203,14 @@ const char* nomeEtapaBoot(BootTraceStage stage) {
             return "GH proprios: salvar cursor";
         case BOOT_TRACE_GITHUB_OWN_EVENTS_STORE_BASELINE:
             return "GH proprios: salvar inicio";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_TLS:
+            return "GH proprios: preparar TLS";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP_BEGIN:
+            return "GH proprios: iniciar HTTP";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_TLS_GET:
+            return "GH proprios: GET HTTPS";
+        case BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP_END:
+            return "GH proprios: encerrar HTTP";
         default: return "desconhecida";
     }
 }
@@ -1755,12 +1768,18 @@ void setup() {
         ? bootTraceStage : BOOT_TRACE_NONE;
     previousBootWifiStatus = haviaBootAnterior
         ? bootTraceWifiStatus : 0xFF;
+    previousBootFreeHeapBytes = haviaBootAnterior
+        ? bootTraceFreeHeapBytes : 0;
+    previousBootLargestHeapBlockBytes = haviaBootAnterior
+        ? bootTraceLargestHeapBlockBytes : 0;
     bootCountThisRun = haviaBootAnterior ? bootTraceCount + 1 : 1;
     currentResetReason = esp_reset_reason();
     bootTraceMagic = BOOT_TRACE_MAGIC;
     bootTraceCount = bootCountThisRun;
     bootTraceStage = BOOT_TRACE_SERIAL;
     bootTraceWifiStatus = 0xFF;
+    bootTraceFreeHeapBytes = 0;
+    bootTraceLargestHeapBlockBytes = 0;
 
     Serial.begin(115200);
     Serial.printf("[BOOT] boot=%lu reset=%s (%d) etapa_anterior=%s wifi_anterior=%s\n",
@@ -1852,12 +1871,17 @@ void setup() {
     M5Cardputer.Display.drawString(
         String("Reset: ") + nomeMotivoReset(currentResetReason) +
             " (" + String(static_cast<int>(currentResetReason)) + ")",
-        12, 94);
+        12, 91);
     M5Cardputer.Display.drawString(
-        String("Etapa ant.: ") + nomeEtapaBoot(previousBootStage), 12, 107);
+        String("Etapa ant.: ") + nomeEtapaBoot(previousBootStage), 12, 101);
     M5Cardputer.Display.drawString(
         String("Wi-Fi ant.: ") + nomeStatusWifi(previousBootWifiStatus),
-        12, 120);
+        12, 111);
+    M5Cardputer.Display.drawString(
+        String("RAM ant.: ") +
+            String(previousBootFreeHeapBytes / 1024) + "/" +
+            String(previousBootLargestHeapBlockBytes / 1024) + " KB",
+        12, 121);
     delay(1500);
 
     randomSeed(micros());

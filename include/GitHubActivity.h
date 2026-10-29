@@ -7,6 +7,8 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <string.h>
 #include "BootTrace.h"
 
@@ -123,7 +125,7 @@ public:
         // Avanca uma requisicao HTTPS por chamada. Assim o loop do Cardputer
         // pode retornar e alimentar o watchdog entre etapas da sincronizacao.
         const size_t documentCapacity = syncStage_ == SYNC_OWN_EVENTS
-            ? 12288 : 32768;
+            ? 8192 : 32768;
         if (syncStage_ == SYNC_OWN_EVENTS) {
             bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_ALLOC;
         }
@@ -246,10 +248,15 @@ private:
     bool fetchUrl(const String& url, const String& token,
                   DynamicJsonDocument& document, int& statusCode,
                   FilterKind filterKind) {
+        const bool ownEvents = filterKind == FILTER_OWN_EVENTS;
+        if (ownEvents) bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_TLS;
         WiFiClientSecure client;
         client.setCACert(ROOT_CA);
         client.setTimeout(1500);
 
+        if (ownEvents) {
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP_BEGIN;
+        }
         HTTPClient http;
         http.setConnectTimeout(1500);
         http.setTimeout(1500);
@@ -261,9 +268,18 @@ private:
         http.addHeader("Accept", "application/vnd.github+json");
         http.addHeader("Authorization", String("Bearer ") + token);
         http.addHeader("X-GitHub-Api-Version", "2022-11-28");
+        if (ownEvents) {
+            bootTraceFreeHeapBytes = esp_get_free_heap_size();
+            bootTraceLargestHeapBlockBytes =
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+            bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_TLS_GET;
+        }
         statusCode = http.GET();
         lastHttpStatus_ = statusCode;
         if (statusCode != HTTP_CODE_OK) {
+            if (ownEvents) {
+                bootTraceStage = BOOT_TRACE_GITHUB_OWN_EVENTS_HTTP_END;
+            }
             http.end();
             return false;
         }
