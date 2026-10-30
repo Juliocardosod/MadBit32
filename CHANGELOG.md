@@ -2,6 +2,12 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.7.0]
+
+### Alterado
+
+- Removido o acesso ao microSD como armazenamento USB para manter o USB CDC disponível para comunicação serial durante a execução normal.
+
 ## [0.6.0]
 
 ### Melhorado

@@ -25,7 +25,6 @@
 #include "CalendarConfig.h"
 #include "CalendarSettings.h"
 #include "CalendarBrowser.h"
-#include "UsbMassStorage.h"
 #include "WeatherDisplay.h"
 #include "GoogleCalendar.h"
 #include "FirmwareVersion.h"
@@ -68,8 +67,6 @@ BatteryAgeStage idadeBateriaAtual = BATTERY_AGE_UNKNOWN;
 FaceReaction reacaoAtual = FACE_IRONIA;
 uint8_t variacaoAtual = 0;
 uint8_t categoriaConfiguracoesSelecionada = 0;
-UsbMassStorage usbMassStorage;
-bool usbStorageReady = false;
 uint8_t categoriaAppsSelecionada = 0;
 String avisoBuddyTitulo;
 String avisoBuddyDetalhe;
@@ -1297,9 +1294,9 @@ void renderizarConfiguracoes() {
     M5Cardputer.Display.drawString("CONFIGURACOES", 12, 9);
     M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
     const char* const categories[] = {
-        "Rede", "Sistema", "Aplicativos", "Rotinas", "Armazenamento USB"
+        "Rede", "Sistema", "Aplicativos", "Rotinas"
     };
-    for (uint8_t row = 0; row < 5; ++row) {
+    for (uint8_t row = 0; row < 4; ++row) {
         const int y = 32 + row * 16;
         const bool selected = row == categoriaConfiguracoesSelecionada;
         if (selected) {
@@ -1339,30 +1336,7 @@ bool telaDeConfiguracoes(EstadoTela tela) {
     return tela == TELA_CONFIGURACOES || tela == TELA_CONFIG_REDE ||
            tela == TELA_CONFIG_SISTEMA || tela == TELA_CONFIG_APPS ||
            tela == TELA_CONFIG_CLIMA || tela == TELA_AGENDA ||
-           tela == TELA_CONFIG_ROTINAS ||
-           tela == TELA_USB_STORAGE;
-}
-
-void renderizarArmazenamentoUsb() {
-    desenharMoldura("ARMAZENAMENTO USB");
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    if (!usbStorageReady) {
-        M5Cardputer.Display.drawCenterString("Falha ao iniciar microSD", 120, 48);
-        M5Cardputer.Display.drawCenterString("Insira/verifique o cartao", 120, 65);
-        desenharRodape("`: voltar");
-        return;
-    }
-    M5Cardputer.Display.drawCenterString("microSD compartilhado via USB", 120, 43);
-    if (usbMassStorage.ejected()) {
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawCenterString("Cartao ejetado com seguranca", 120, 62);
-        desenharRodape("`: sair e reiniciar");
-    } else {
-        M5Cardputer.Display.drawCenterString("Transferencia ativa", 120, 62);
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.drawCenterString("Ejete no computador antes de sair", 120, 83);
-        desenharRodape("`: aguardar ejetar");
-    }
+           tela == TELA_CONFIG_ROTINAS;
 }
 
 void renderizarAgenda() {
@@ -1571,9 +1545,6 @@ void renderizarTela() {
             break;
         case TELA_AGENDA:
             renderizarAgenda();
-            break;
-        case TELA_USB_STORAGE:
-            renderizarArmazenamentoUsb();
             break;
         case TELA_EVENTOS:
             renderizarEventosHoje();
@@ -1930,37 +1901,6 @@ void loop() {
     M5Cardputer.update();
     atualizarBrilhoAfinador();
     atualizarLedStatus();
-    if (stateMachine.getEstado() == TELA_USB_STORAGE) {
-        const Keyboard_Class::KeysState keys = M5Cardputer.Keyboard.keysState();
-        static bool ejectStatusInicializado = false;
-        static bool ejectStatusAnterior = false;
-        const bool ejetado = usbMassStorage.ejected();
-        if (usbStorageReady &&
-            (!ejectStatusInicializado || ejetado != ejectStatusAnterior)) {
-            ejectStatusInicializado = true;
-            ejectStatusAnterior = ejetado;
-            renderizarArmazenamentoUsb();
-        }
-        if (KeyboardControls::escape(keys, 0) ||
-            M5Cardputer.Keyboard.isKeyPressed('`')) {
-            if (usbMassStorage.active()) {
-                if (ejetado) {
-                    usbMassStorage.stopAndRestart();
-                } else {
-                    M5Cardputer.Display.setTextColor(RED, BLACK);
-                    M5Cardputer.Display.drawCenterString(
-                        "Ejete no computador primeiro", 120, 101);
-                }
-            } else {
-                rotinaBarulhoAmbiente.setCaptureAllowed(false);
-                usbStorageReady = false;
-                ejectStatusInicializado = false;
-                stateMachine.voltar();
-                renderizarTela();
-            }
-        }
-        return;
-    }
     const Keyboard_Class::KeysState& teclasBle =
         M5Cardputer.Keyboard.keysState();
     if (stateMachine.getEstado() == TELA_BLE_KEYBOARD &&
@@ -2323,25 +2263,15 @@ void loop() {
         } else if (tela == TELA_CONFIGURACOES) {
             if (keyUp || keyDown) {
                 categoriaConfiguracoesSelecionada = keyUp
-                    ? (categoriaConfiguracoesSelecionada + 4) % 5
-                    : (categoriaConfiguracoesSelecionada + 1) % 5;
+                    ? (categoriaConfiguracoesSelecionada + 3) % 4
+                    : (categoriaConfiguracoesSelecionada + 1) % 4;
                 redesenhar = true;
             } else if (teclas.enter) {
-                if (categoriaConfiguracoesSelecionada == 4) {
-                    rotinaBarulhoAmbiente.setCaptureAllowed(false);
-                    NativeApps::stopBleScan();
-                    bleKeyboard.stop();
-                    M5Cardputer.Speaker.end();
-                    M5Cardputer.Mic.end();
-                    usbStorageReady = usbMassStorage.begin();
-                    stateMachine.abrirSubtela(TELA_USB_STORAGE);
-                } else {
-                    const EstadoTela destino = categoriaConfiguracoesSelecionada == 0
-                        ? TELA_CONFIG_REDE : categoriaConfiguracoesSelecionada == 1
-                            ? TELA_CONFIG_SISTEMA : categoriaConfiguracoesSelecionada == 2
-                                ? TELA_CONFIG_APPS : TELA_CONFIG_ROTINAS;
-                    stateMachine.abrirSubtela(destino);
-                }
+                const EstadoTela destino = categoriaConfiguracoesSelecionada == 0
+                    ? TELA_CONFIG_REDE : categoriaConfiguracoesSelecionada == 1
+                        ? TELA_CONFIG_SISTEMA : categoriaConfiguracoesSelecionada == 2
+                            ? TELA_CONFIG_APPS : TELA_CONFIG_ROTINAS;
+                stateMachine.abrirSubtela(destino);
                 redesenhar = true;
             }
         } else if (tela == TELA_CONFIG_REDE) {
@@ -2373,8 +2303,6 @@ void loop() {
             renderizarTela();
         }
     }
-
-    if (stateMachine.getEstado() == TELA_USB_STORAGE) return;
 
     const uint32_t agora = millis();
     if (wifiSettings.update() &&
