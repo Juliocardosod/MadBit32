@@ -66,6 +66,9 @@ public:
                                      : NOISE_CHANGE_SILENCE;
     }
 
+    bool stateKnown() const { return state_ != STATE_UNKNOWN; }
+    bool noiseDetected() const { return state_ == STATE_NOISE; }
+
 private:
     enum State { STATE_UNKNOWN, STATE_SILENCE, STATE_NOISE };
 

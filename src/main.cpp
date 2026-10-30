@@ -12,6 +12,7 @@
 #include "BleKeyboard.h"
 #include "personality/FaceSelector.h"
 #include "personality/PhraseSelector.h"
+#include "personality/StatusLed.h"
 #include "routines/AmbientNoiseRoutine.h"
 #include "routines/RoutineManager.h"
 #include "StateMachine.h"
@@ -37,6 +38,7 @@ PhraseSelector seletorFrases;
 RoutineManager gerenciadorRotinas;
 WifiSettings wifiSettings;
 SystemSettings systemSettings;
+StatusLed statusLed;
 WeatherSettings weatherSettings;
 RoutineSettings routineSettings;
 CalendarSettings calendarSettings;
@@ -972,8 +974,6 @@ void renderizarInicio() {
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawRightString("WiFi", 238, 2);
     }
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString("1/4", 204, 2);
     if (routineSettings.enabled(ROUTINE_CALENDAR) &&
         googleCalendar.hasRelevantEvents()) {
         desenharSino(220, 15);
@@ -1055,9 +1055,8 @@ void renderizarPrevisaoClima() {
         }
     }
 
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        "2/4   , / : telas   `: Buddy", 120, 127);
+    NativeApps::drawPanelFooter(", / : telas  `: Buddy");
+    NativeApps::drawPanelPageIndicator(2);
 }
 
 void renderizarMenu() {
@@ -1347,8 +1346,6 @@ void renderizarAgenda() {
 
 void renderizarEventosHoje() {
     desenharMoldura("EVENTOS DE HOJE");
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString("3/4", 226, 9);
     if (!routineSettings.enabled(ROUTINE_CALENDAR)) {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawString("Agenda desativada", 16, 48);
@@ -1384,7 +1381,8 @@ void renderizarEventosHoje() {
                 " ;/. rolar  R atualizar",
             12, 108);
     }
-    desenharRodape(", / : telas  `: Buddy");
+    NativeApps::drawPanelFooter(", / : telas  `: Buddy");
+    NativeApps::drawPanelPageIndicator(3);
 }
 
 void renderizarCalendario() {
@@ -1565,8 +1563,8 @@ void renderizarTela() {
         case TELA_RUIDO:
             NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
                 rotinaBarulhoAmbiente.ready(),
-                rotinaBarulhoAmbiente.failedSamples(),
-                rotinaBarulhoAmbiente.restartCount());
+                rotinaBarulhoAmbiente.noiseStateKnown(),
+                rotinaBarulhoAmbiente.noiseDetected());
             break;
         case TELA_REDE: {
             const bool connected = WiFi.status() == WL_CONNECTED;
@@ -1595,6 +1593,26 @@ void renderizarTela() {
                                         bleKeyboardStartFailed);
             break;
     }
+}
+
+void atualizarLedStatus() {
+    const uint32_t agora = millis();
+    const bool tunerActive = stateMachine.getEstado() == TELA_AFINADOR;
+    const bool noiseActive = stateMachine.getEstado() == TELA_RUIDO ||
+        routineSettings.enabled(ROUTINE_NOISE_REACTIONS);
+    const wl_status_t wifiState = WiFi.status();
+    const bool internetError =
+        routineSettings.enabled(ROUTINE_NETWORK_ALERTS) &&
+        internetDisponibilidadeConhecida && !internetEstaDisponivel;
+    const StatusLedState ledState = selectStatusLedState(
+        tunerActive, NativeApps::tunerHasSignal(agora),
+        NativeApps::tunerCents(), NativeApps::pomodoroFocusActive(),
+        internetError, !internetError, noiseActive,
+        rotinaBarulhoAmbiente.ready() &&
+            rotinaBarulhoAmbiente.noiseStateKnown(),
+        rotinaBarulhoAmbiente.noiseDetected(),
+        wifiState == WL_IDLE_STATUS, wifiState == WL_CONNECTED);
+    statusLed.update(ledState, systemSettings.ledBrightnessPercent(), agora);
 }
 
 void processarRotinas() {
@@ -1804,6 +1822,7 @@ void setup() {
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
     systemSettings.begin();
+    statusLed.begin();
     weatherSettings.begin();
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
     calendarSettings.begin(GOOGLE_CALENDAR_INTERVAL_MINUTES);
@@ -1881,6 +1900,7 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();
+    atualizarLedStatus();
     if (stateMachine.getEstado() == TELA_USB_STORAGE) {
         const Keyboard_Class::KeysState keys = M5Cardputer.Keyboard.keysState();
         static bool ejectStatusInicializado = false;
@@ -2382,8 +2402,8 @@ void loop() {
         ultimaAtualizacaoRuidoTela = agora;
         NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
             rotinaBarulhoAmbiente.ready(),
-            rotinaBarulhoAmbiente.failedSamples(),
-            rotinaBarulhoAmbiente.restartCount());
+            rotinaBarulhoAmbiente.noiseStateKnown(),
+            rotinaBarulhoAmbiente.noiseDetected());
     } else if (stateMachine.getEstado() == TELA_AGENDA &&
                agora - ultimaAtualizacaoAgendaTela >= 1000UL) {
         ultimaAtualizacaoAgendaTela = agora;
