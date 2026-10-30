@@ -7,6 +7,7 @@
 #include "personality/BatteryAge.h"
 #include "personality/BuddyProgress.h"
 #include "personality/FaceIdlePolicy.h"
+#include "personality/FaceFillMask.h"
 #include "personality/ArpeggioPlayer.h"
 #include "BleKeyboard.h"
 #include "BleKeyboard.h"
@@ -730,7 +731,10 @@ PhraseGroup selecionarGrupoClimatico() {
     }
 }
 
-void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color) {
+void desenharMascaraFaceAmpliada(int x, int y, const uint8_t* bitmap,
+                                 const uint8_t* fillMask,
+                                 bool desenharPreenchimento,
+                                 uint16_t color) {
     const int largura = MADBIT_FACE_WIDTH * 3 / 2;
     const int altura = MADBIT_FACE_HEIGHT * 3 / 2;
     for (int dy = 0; dy < altura; ++dy) {
@@ -741,7 +745,9 @@ void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color)
             if (dx < largura) {
                 const int sx = dx * 2 / 3;
                 const int bit = sy * MADBIT_FACE_WIDTH + sx;
-                ativo = (bitmap[bit / 8] & (1U << (bit % 8))) != 0;
+                ativo = desenharPreenchimento
+                    ? fillMask[bit] == FACE_FILL_SELECTED
+                    : faceBitmapPixelSet(bitmap, bit);
             }
             if (ativo && runStart < 0) {
                 runStart = dx;
@@ -752,6 +758,28 @@ void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color)
             }
         }
     }
+}
+
+void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap,
+                            uint16_t color, bool preenchido) {
+    if (!preenchido) {
+        desenharMascaraFaceAmpliada(
+            x, y, bitmap, nullptr, false, color);
+        return;
+    }
+
+    static uint8_t estadoPreenchimento[
+        MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
+    static uint16_t filaPreenchimento[
+        MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
+    const uint16_t pixelsPreenchidos = buildLargestFaceFillMask(
+        bitmap, MADBIT_FACE_WIDTH, MADBIT_FACE_HEIGHT,
+        estadoPreenchimento, filaPreenchimento);
+    if (pixelsPreenchidos) {
+        desenharMascaraFaceAmpliada(
+            x, y, nullptr, estadoPreenchimento, true, color);
+    }
+    desenharMascaraFaceAmpliada(x, y, bitmap, nullptr, false, BLACK);
 }
 
 void desenharFraseInicio() {
@@ -986,7 +1014,9 @@ void renderizarInicio() {
                                        ? (carinhoForte ? 1 : 0)
                                        : variacaoAtual;
     const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
-    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, systemSettings.buddyColor());
+    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto,
+                           systemSettings.buddyColor(),
+                           systemSettings.buddyFilled());
     if (carinhoAtivo) desenharRostoCarinho();
     desenharProgressoBuddy();
     desenharAvisoBuddy();

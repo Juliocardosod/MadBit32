@@ -20,6 +20,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Controles de rotinas em **Menu > Configurações > Rotinas** para ativar/desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria. As preferências ficam salvas no dispositivo.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
+- Em **Menu > Configurações > Sistema**, teste os estilos **Contorno** e **Preenchido**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; contorno é o padrão.
 - Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje e tarefas. As telas de tarefas e eventos não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
 - Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.

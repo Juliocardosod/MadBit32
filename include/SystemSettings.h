@@ -10,7 +10,7 @@ public:
     enum { BUDDY_COLOR_COUNT = 9 };
 
     SystemSettings() : selected_(0), brightness_(128), notificationVolume_(55),
-                       buddyColorIndex_(0) {}
+                       buddyColorIndex_(0), buddyFilled_(false) {}
 
     void begin() {
         preferences_.begin("madbit", false);
@@ -20,6 +20,7 @@ public:
         if (notificationVolume_ > 100) notificationVolume_ = 55;
         buddyColorIndex_ = preferences_.getUChar("buddy_color", 0);
         if (buddyColorIndex_ >= BUDDY_COLOR_COUNT) buddyColorIndex_ = 0;
+        buddyFilled_ = preferences_.getBool("buddy_fill", false);
         M5Cardputer.Display.setBrightness(brightness_);
     }
 
@@ -34,8 +35,10 @@ public:
         drawRow(1, "Volume notificacoes: " +
                    String(notificationVolume_) + "%");
         drawRow(2, "Cor do Buddy: " + String(buddyColorName()));
+        drawRow(3, String("Face Buddy: ") +
+                   (buddyFilled_ ? "Preenchida" : "Contorno"));
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawString("LED no afinador: brilho maximo", 12, 88);
+        M5Cardputer.Display.drawString("Cor no corpo; detalhes pretos", 12, 98);
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawString(";/.: mover ,/: ajustar  `: voltar", 12, 120);
     }
@@ -43,11 +46,11 @@ public:
     bool handle(const Keyboard_Class::KeysState& keys,
                 bool keyUp, bool keyDown, bool keyLeft, bool keyRight) {
         if (keyUp || has(keys, ';')) {
-            selected_ = selected_ ? selected_ - 1 : 2;
+            selected_ = selected_ ? selected_ - 1 : 3;
             return true;
         }
         if (keyDown || has(keys, '.')) {
-            selected_ = (selected_ + 1) % 3;
+            selected_ = (selected_ + 1) % 4;
             return true;
         }
         if (selected_ == 0 && (keyLeft || has(keys, ',')) && brightness_ > 32) {
@@ -73,6 +76,12 @@ public:
             preferences_.putUChar("buddy_color", buddyColorIndex_);
             return true;
         }
+        if (selected_ == 3 &&
+            (keyLeft || keyRight || has(keys, ',') || has(keys, '/'))) {
+            buddyFilled_ = !buddyFilled_;
+            preferences_.putBool("buddy_fill", buddyFilled_);
+            return true;
+        }
         if (selected_ == 1 && (keyLeft || has(keys, ',')) &&
             notificationVolume_ >= 5) {
             notificationVolume_ -= 5;
@@ -90,6 +99,7 @@ public:
 
     uint8_t brightness() const { return brightness_; }
     uint8_t notificationVolume() const { return notificationVolume_; }
+    bool buddyFilled() const { return buddyFilled_; }
     uint16_t buddyColor() const {
         return buddyColors()[validBuddyColorIndex()].color;
     }
@@ -100,6 +110,7 @@ private:
     uint8_t brightness_;
     uint8_t notificationVolume_;
     uint8_t buddyColorIndex_;
+    bool buddyFilled_;
 
     struct BuddyColorOption {
         const char* name;

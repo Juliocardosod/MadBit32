@@ -10,6 +10,7 @@ Este arquivo registra as alterações por versão. Cada PR para `main` deve atua
 - Indicadores do carrossel ficam no mesmo ponto das telas de clima, eventos e tarefas; a tela do Buddy não exibe contador.
 - LED RGB fica reservado ao afinador, com brilho máximo e cores para indicar a afinação; o brilho da tela sobe temporariamente ao máximo durante o uso e volta ao valor configurado ao sair.
 - A cor do Buddy pode ser escolhida entre nove opções, mantendo verde como padrão.
+- Estilo do Buddy pode alternar entre contorno e preenchimento na cor selecionada, com detalhes em preto.
 
 ## [0.5.1]
 
