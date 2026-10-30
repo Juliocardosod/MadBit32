@@ -10,11 +10,13 @@ enum FaceFillPixelState {
     FACE_FILL_SELECTED
 };
 
+static const uint16_t FACE_FILL_MIN_COMPONENT_PIXELS = 24;
+
 inline bool faceBitmapPixelSet(const uint8_t* bitmap, uint16_t pixel) {
     return (bitmap[pixel / 8] & (1U << (pixel % 8))) != 0;
 }
 
-inline uint16_t buildLargestFaceFillMask(
+inline uint16_t buildFaceFillMask(
     const uint8_t* bitmap, uint8_t width, uint8_t height,
     uint8_t* state, uint16_t* queue) {
     if (!bitmap || !state || !queue || width < 3 || height < 3) return 0;
@@ -76,8 +78,7 @@ inline uint16_t buildLargestFaceFillMask(
         }
     }
 
-    uint16_t largestStart = 0;
-    uint16_t largestSize = 0;
+    uint16_t selectedPixels = 0;
     for (uint16_t seed = 0; seed < pixelCount; ++seed) {
         if (faceBitmapPixelSet(bitmap, seed) ||
             state[seed] != FACE_FILL_UNVISITED) {
@@ -108,16 +109,14 @@ inline uint16_t buildLargestFaceFillMask(
             }
         }
         const uint16_t componentSize = tail - componentStart;
-        if (componentSize > largestSize) {
-            largestStart = componentStart;
-            largestSize = componentSize;
+        if (componentSize >= FACE_FILL_MIN_COMPONENT_PIXELS) {
+            for (uint16_t i = componentStart; i < tail; ++i) {
+                state[queue[i]] = FACE_FILL_SELECTED;
+            }
+            selectedPixels += componentSize;
         }
     }
-
-    for (uint16_t i = largestStart; i < largestStart + largestSize; ++i) {
-        state[queue[i]] = FACE_FILL_SELECTED;
-    }
-    return largestSize;
+    return selectedPixels;
 }
 
 #endif

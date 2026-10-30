@@ -772,7 +772,7 @@ void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap,
         MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
     static uint16_t filaPreenchimento[
         MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
-    const uint16_t pixelsPreenchidos = buildLargestFaceFillMask(
+    const uint16_t pixelsPreenchidos = buildFaceFillMask(
         bitmap, MADBIT_FACE_WIDTH, MADBIT_FACE_HEIGHT,
         estadoPreenchimento, filaPreenchimento);
     if (pixelsPreenchidos) {
