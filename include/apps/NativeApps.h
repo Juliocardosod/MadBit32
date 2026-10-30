@@ -246,6 +246,21 @@ inline void drawTuner() {
     footer("`: sair");
 }
 
+inline void drawTunerReading(const char* note, int cents, float frequency) {
+    char line[40];
+    snprintf(line, sizeof(line), "%s %+d cents", note, cents);
+    M5Cardputer.Display.drawRoundRect(10, 29, 220, 29, 4, YELLOW);
+    M5Cardputer.Display.setTextSize(2);
+    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.drawCenterString(line, 120, 37);
+
+    snprintf(line, sizeof(line), "%.1f Hz", frequency);
+    M5Cardputer.Display.setTextColor(CYAN, BLACK);
+    M5Cardputer.Display.drawCenterString(line, 120, 65);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+}
+
 inline void processTunerSamples(uint32_t now) {
     const float detectedFrequency = PitchDetector::detectFrequency(
         tunerSamples, TUNER_SAMPLE_COUNT, TUNER_SAMPLE_RATE);
@@ -258,14 +273,8 @@ inline void processTunerSamples(uint32_t now) {
         }
         M5Cardputer.Display.setTextSize(1);
         if (tunerCurrentNote.length()) {
-            char line[40];
-            snprintf(line, sizeof(line), "%s  %.1f Hz",
-                     tunerCurrentNote.c_str(), tunerFrequency);
-            M5Cardputer.Display.setTextSize(2);
-            M5Cardputer.Display.drawCenterString(line, 120, 38);
-            snprintf(line, sizeof(line), "%+d cents", tunerLastCents);
-            M5Cardputer.Display.setTextSize(1);
-            M5Cardputer.Display.drawCenterString(line, 120, 73);
+            drawTunerReading(tunerCurrentNote.c_str(), tunerLastCents,
+                             tunerFrequency);
             M5Cardputer.Display.drawCenterString("Sem sinal - ultima nota", 120, 91);
         } else {
             M5Cardputer.Display.drawCenterString("Aguardando som...", 120, 55);
@@ -295,14 +304,7 @@ inline void processTunerSamples(uint32_t now) {
             if (abs(cents) > 8) tunerSuccessAnnounced = false;
         }
         tunerLastCents = cents;
-        char line[32];
-        snprintf(line, sizeof(line), "%s  %.1f Hz",
-                 tunerCurrentNote.c_str(), tunerFrequency);
-        M5Cardputer.Display.setTextSize(2);
-        M5Cardputer.Display.drawCenterString(line, 120, 38);
-        snprintf(line, sizeof(line), "%+d cents", cents);
-        M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.drawCenterString(line, 120, 73);
+        drawTunerReading(tunerCurrentNote.c_str(), cents, tunerFrequency);
         M5Cardputer.Display.drawCenterString(
             cents < -5 ? "Afine para cima" : cents > 5 ? "Afine para baixo" : "Afinada",
             120, 91);
