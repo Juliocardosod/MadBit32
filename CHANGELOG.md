@@ -2,6 +2,13 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.5.1]
+
+### Corrigido
+
+- Afinador passa a capturar PDM em 16 kHz, na faixa recomendada para o PCM do ESP32-S3, e analisa uma janela maior para reconhecer notas graves.
+- Detector de frequência agora é testável no host e cobre notas entre 30 Hz e 1 kHz.
+
 ## [0.5.0]
 
 ### Adicionado
