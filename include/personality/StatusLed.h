@@ -11,8 +11,6 @@ public:
                   eventStartedAt_(0), eventActive_(false) {}
 
     void begin() {
-        pinMode(38, OUTPUT);
-        digitalWrite(38, HIGH);
         FastLED.addLeds<WS2812, 21, GRB>(pixels_, 1);
         pixels_[0] = CRGB::Black;
         FastLED.show();

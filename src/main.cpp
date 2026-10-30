@@ -1878,7 +1878,12 @@ void setup() {
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
     systemSettings.begin();
+    if (systemSettings.ledBrightnessPercent() > 0) {
+        // GPIO38 is the display backlight PWM and also enables RGB power.
+        M5Cardputer.Display.setBrightness(255);
+    }
     statusLed.begin();
+    M5Cardputer.Display.setBrightness(systemSettings.brightness());
     weatherSettings.begin();
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
     calendarSettings.begin(GOOGLE_CALENDAR_INTERVAL_MINUTES);
