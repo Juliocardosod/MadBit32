@@ -46,14 +46,14 @@ Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e d
 
 ### Google Agenda
 
-A integração consulta os eventos do dia por meio de um Web App do Google Apps Script. O Cardputer não recebe a senha da conta Google. Configure o serviço assim:
+A integração consulta os eventos de todas as agendas próprias ou inscritas na conta Google que autorizou o Apps Script, incluindo agendas compartilhadas, por meio de um Web App. O Cardputer não recebe a senha da conta Google. Uma agenda compartilhada precisa estar adicionada à conta usada pelo script. Configure o serviço assim:
 
 1. Crie um projeto em [script.google.com](https://script.google.com/) e copie `google_calendar/Code.gs` para o editor. A versão atual mantém a consulta diária v3 para os avisos e inclui os modos v4 de resumo mensal e eventos por data usados pelo aplicativo Calendário.
 2. Em **Project Settings > Script properties**, crie `CALENDAR_DEVICE_KEY` com uma chave longa e aleatória. Guarde-a como segredo.
-3. Execute `authorizeCalendar` e conceda a permissão de leitura da agenda.
+3. Execute `authorizeCalendar` e conceda a permissão de leitura das agendas. A função retorna quantas agendas a conta pode acessar.
 4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
 5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. Preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave definida no passo 2.
-6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Rotinas > Avisos da Agenda** para ativar ou desativar sincronização e avisos de eventos. O intervalo de consulta, entre 1 e 60 minutos, continua em **Configurações > Aplicativos > Google Agenda**. Os eventos de hoje aparecem no carrossel lateral enquanto a rotina está ativa. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que a rotina esteja desativada: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Esses dados não substituem a lista diária usada pelos avisos.
+6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Rotinas > Avisos da Agenda** para ativar ou desativar sincronização e avisos de eventos. O intervalo de consulta, entre 1 e 60 minutos, continua em **Configurações > Aplicativos > Google Agenda**. Os eventos de hoje aparecem no carrossel lateral enquanto a rotina está ativa. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que a rotina esteja desativada: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Os três modos usam as mesmas agendas e ordenam os eventos por horário. Esses dados não substituem a lista diária usada pelos avisos.
 
 `GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
 
@@ -120,7 +120,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; e a `0.5.0`, os controles centralizados de rotinas. Esta PR avança para `0.5.1` com uma correção no afinador. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; e a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy. Esta PR avança para `0.6.0` e inclui eventos de agendas compartilhadas. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 
