@@ -2,6 +2,13 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.6.0]
+
+### Melhorado
+
+- Issue #18: integração da Google Agenda reúne eventos das agendas próprias ou inscritas, incluindo agendas compartilhadas, nos avisos do dia, detalhes por data e marcadores mensais.
+- Eventos de várias agendas são ordenados por horário antes do limite de 16 itens exibidos.
+
 ## [0.5.2]
 
 ### Melhorado
