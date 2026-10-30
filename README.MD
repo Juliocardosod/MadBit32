@@ -119,7 +119,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; e a `0.4.0`, o gerenciamento de várias redes Wi-Fi. Esta PR avança para `0.5.0` com controles de rotinas, o novo carrossel e a versão exibida no status. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; e a `0.5.0`, os controles centralizados de rotinas. Esta PR avança para `0.5.1` com uma correção no afinador. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 

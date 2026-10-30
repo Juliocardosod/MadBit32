@@ -8,6 +8,7 @@
 #include <math.h>
 #include <atomic>
 #include "PdmMicCapture.h"
+#include "PitchDetector.h"
 #include "routines/SoundLevelClassifier.h"
 
 namespace NativeApps {
@@ -37,7 +38,9 @@ static uint32_t tunerLastSignalAt = 0;
 static uint8_t tunerStableInTuneCount = 0;
 static bool tunerSuccessAnnounced = false;
 static String tunerCurrentNote;
-static int16_t tunerSamples[1024];
+static const uint32_t TUNER_SAMPLE_RATE = 16000;
+static const size_t TUNER_SAMPLE_COUNT = 2048;
+static int16_t tunerSamples[TUNER_SAMPLE_COUNT];
 static String taskTitles[5];
 static bool taskDone[5] = {false, false, false, false, false};
 static uint8_t taskCount = 0;
@@ -190,7 +193,7 @@ inline void nextOracle() {
 inline void tunerBegin() {
     M5Cardputer.Speaker.end();
     M5Cardputer.Mic.end();
-    tunerReady = pdmMicCapture().begin(8000);
+    tunerReady = pdmMicCapture().begin(TUNER_SAMPLE_RATE);
     tunerSamplePending = false;
     tunerFrequency = 0.0f;
     tunerLastCents = 0;
@@ -225,99 +228,9 @@ inline void drawTuner() {
     footer("`: sair");
 }
 
-inline float tunerCorrelation(const int16_t* samples, size_t count,
-                              int32_t mean, size_t lag) {
-    float corr = 0.0f;
-    float energyA = 0.0f;
-    float energyB = 0.0f;
-    for (size_t i = 0; i + lag < count; ++i) {
-        const float a = static_cast<float>(samples[i] - mean);
-        const float b = static_cast<float>(samples[i + lag] - mean);
-        corr += a * b;
-        energyA += a * a;
-        energyB += b * b;
-    }
-    return corr / (sqrtf(energyA * energyB) + 1.0f);
-}
-
-inline float detectFrequency(const int16_t* samples, size_t count, uint32_t rate) {
-    if (!samples || count < 8 || rate == 0) return 0.0f;
-
-    int32_t mean = 0;
-    for (size_t i = 0; i < count; ++i) mean += samples[i];
-    mean /= static_cast<int32_t>(count);
-
-    int32_t peak = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const int32_t value = abs(static_cast<int32_t>(samples[i]) - mean);
-        if (value > peak) peak = value;
-    }
-    if (peak < 180) return 0.0f;
-
-    size_t minLag = rate / 1000U;
-    if (minLag < 2) minLag = 2;
-    size_t maxLag = rate / 30U;
-    if (maxLag > count / 2) maxLag = count / 2;
-    if (maxLag > 266) maxLag = 266;
-    if (minLag >= maxLag) return 0.0f;
-
-    // YIN CMND: escolhe o primeiro minimo consistente para reduzir erros de oitava.
-    float normalizedDifference[267] = {};
-    float cumulativeDifference = 0.0f;
-    const size_t comparisonSamples = count - maxLag;
-    for (size_t lag = 1; lag <= maxLag; ++lag) {
-        float difference = 0.0f;
-        for (size_t i = 0; i < comparisonSamples; ++i) {
-            const float delta = static_cast<float>(samples[i]) -
-                                static_cast<float>(samples[i + lag]);
-            difference += delta * delta;
-        }
-        cumulativeDifference += difference;
-        normalizedDifference[lag] = cumulativeDifference > 0.0f
-            ? difference * static_cast<float>(lag) / cumulativeDifference
-            : 1.0f;
-    }
-
-    size_t bestLag = 0;
-    for (size_t lag = minLag; lag < maxLag; ++lag) {
-        if (normalizedDifference[lag] < 0.20f) {
-            while (lag < maxLag &&
-                   normalizedDifference[lag + 1] < normalizedDifference[lag]) {
-                ++lag;
-            }
-            bestLag = lag;
-            break;
-        }
-    }
-    if (!bestLag) return 0.0f;
-
-    float refinedLag = static_cast<float>(bestLag);
-    if (bestLag > 1 && bestLag < maxLag) {
-        const float anterior = normalizedDifference[bestLag - 1];
-        const float centro = normalizedDifference[bestLag];
-        const float seguinte = normalizedDifference[bestLag + 1];
-        const float divisor = anterior - 2.0f * centro + seguinte;
-        if (fabsf(divisor) > 0.000001f) {
-            const float deslocamento =
-                0.5f * (anterior - seguinte) / divisor;
-            if (fabsf(deslocamento) <= 1.0f) refinedLag += deslocamento;
-        }
-    }
-    return static_cast<float>(rate) / refinedLag;
-}
-
-inline const char* noteName(float frequency, int& cents, int& octave) {
-    static const char* const names[] = {"C", "C#", "D", "D#", "E", "F",
-                                        "F#", "G", "G#", "A", "A#", "B"};
-    const float midi = 69.0f + 12.0f * log2f(frequency / 440.0f);
-    const int rounded = static_cast<int>(midi + 0.5f);
-    cents = static_cast<int>((midi - rounded) * 100.0f);
-    octave = rounded / 12 - 1;
-    return names[(rounded % 12 + 12) % 12];
-}
-
 inline void processTunerSamples(uint32_t now) {
-    const float detectedFrequency = detectFrequency(tunerSamples, 1024, 8000);
+    const float detectedFrequency = PitchDetector::detectFrequency(
+        tunerSamples, TUNER_SAMPLE_COUNT, TUNER_SAMPLE_RATE);
     frame("AFINADOR");
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (detectedFrequency < 1.0f) {
@@ -343,7 +256,8 @@ inline void processTunerSamples(uint32_t now) {
         tunerFrequency = detectedFrequency;
         int cents = 0;
         int octave = 0;
-        const char* note = noteName(tunerFrequency, cents, octave);
+        const char* note = PitchDetector::noteName(
+            tunerFrequency, cents, octave);
         tunerLastSignalAt = now;
         char noteWithOctave[8];
         snprintf(noteWithOctave, sizeof(noteWithOctave), "%s%d", note, octave);
@@ -402,7 +316,8 @@ inline void tunerUpdate(uint32_t now) {
     }
     if (now - tunerSampleAt < 250) return;
     tunerSampleAt = now;
-    tunerSamplePending = pdmMicCapture().request(tunerSamples, 1024);
+    tunerSamplePending = pdmMicCapture().request(
+        tunerSamples, TUNER_SAMPLE_COUNT);
     if (!tunerSamplePending && now - tunerLastDebugAt >= 2000UL) {
         tunerLastDebugAt = now;
         Serial.println("[MIC TUNER] record request rejected");
