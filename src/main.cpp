@@ -7,11 +7,13 @@
 #include "personality/BatteryAge.h"
 #include "personality/BuddyProgress.h"
 #include "personality/FaceIdlePolicy.h"
+#include "personality/FaceFillMask.h"
 #include "personality/ArpeggioPlayer.h"
 #include "BleKeyboard.h"
 #include "BleKeyboard.h"
 #include "personality/FaceSelector.h"
 #include "personality/PhraseSelector.h"
+#include "personality/StatusLed.h"
 #include "routines/AmbientNoiseRoutine.h"
 #include "routines/RoutineManager.h"
 #include "StateMachine.h"
@@ -37,6 +39,7 @@ PhraseSelector seletorFrases;
 RoutineManager gerenciadorRotinas;
 WifiSettings wifiSettings;
 SystemSettings systemSettings;
+StatusLed statusLed;
 WeatherSettings weatherSettings;
 RoutineSettings routineSettings;
 CalendarSettings calendarSettings;
@@ -728,7 +731,10 @@ PhraseGroup selecionarGrupoClimatico() {
     }
 }
 
-void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color) {
+void desenharMascaraFaceAmpliada(int x, int y, const uint8_t* bitmap,
+                                 const uint8_t* fillMask,
+                                 bool desenharPreenchimento,
+                                 uint16_t color) {
     const int largura = MADBIT_FACE_WIDTH * 3 / 2;
     const int altura = MADBIT_FACE_HEIGHT * 3 / 2;
     for (int dy = 0; dy < altura; ++dy) {
@@ -739,7 +745,9 @@ void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color)
             if (dx < largura) {
                 const int sx = dx * 2 / 3;
                 const int bit = sy * MADBIT_FACE_WIDTH + sx;
-                ativo = (bitmap[bit / 8] & (1U << (bit % 8))) != 0;
+                ativo = desenharPreenchimento
+                    ? fillMask[bit] == FACE_FILL_SELECTED
+                    : faceBitmapPixelSet(bitmap, bit);
             }
             if (ativo && runStart < 0) {
                 runStart = dx;
@@ -750,6 +758,28 @@ void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap, uint16_t color)
             }
         }
     }
+}
+
+void desenharBitmapAmpliado(int x, int y, const uint8_t* bitmap,
+                            uint16_t color, bool preenchido) {
+    if (!preenchido) {
+        desenharMascaraFaceAmpliada(
+            x, y, bitmap, nullptr, false, color);
+        return;
+    }
+
+    static uint8_t estadoPreenchimento[
+        MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
+    static uint16_t filaPreenchimento[
+        MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT];
+    const uint16_t pixelsPreenchidos = buildFaceFillMask(
+        bitmap, MADBIT_FACE_WIDTH, MADBIT_FACE_HEIGHT,
+        estadoPreenchimento, filaPreenchimento);
+    if (pixelsPreenchidos) {
+        desenharMascaraFaceAmpliada(
+            x, y, nullptr, estadoPreenchimento, true, color);
+    }
+    desenharMascaraFaceAmpliada(x, y, bitmap, nullptr, false, BLACK);
 }
 
 void desenharFraseInicio() {
@@ -972,8 +1002,6 @@ void renderizarInicio() {
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawRightString("WiFi", 238, 2);
     }
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString("1/4", 204, 2);
     if (routineSettings.enabled(ROUTINE_CALENDAR) &&
         googleCalendar.hasRelevantEvents()) {
         desenharSino(220, 15);
@@ -986,7 +1014,9 @@ void renderizarInicio() {
                                        ? (carinhoForte ? 1 : 0)
                                        : variacaoAtual;
     const uint8_t* rosto = bitmapDaReacao(reacaoVisual, variacaoVisual);
-    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto, systemSettings.buddyColor());
+    desenharBitmapAmpliado(HOME_BUDDY_X, HOME_BUDDY_Y, rosto,
+                           systemSettings.buddyColor(),
+                           systemSettings.buddyFilled());
     if (carinhoAtivo) desenharRostoCarinho();
     desenharProgressoBuddy();
     desenharAvisoBuddy();
@@ -1055,9 +1085,8 @@ void renderizarPrevisaoClima() {
         }
     }
 
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        "2/4   , / : telas   `: Buddy", 120, 127);
+    NativeApps::drawPanelFooter(", / : telas  `: Buddy");
+    NativeApps::drawPanelPageIndicator(2);
 }
 
 void renderizarMenu() {
@@ -1347,8 +1376,6 @@ void renderizarAgenda() {
 
 void renderizarEventosHoje() {
     desenharMoldura("EVENTOS DE HOJE");
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString("3/4", 226, 9);
     if (!routineSettings.enabled(ROUTINE_CALENDAR)) {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawString("Agenda desativada", 16, 48);
@@ -1384,7 +1411,8 @@ void renderizarEventosHoje() {
                 " ;/. rolar  R atualizar",
             12, 108);
     }
-    desenharRodape(", / : telas  `: Buddy");
+    NativeApps::drawPanelFooter(", / : telas  `: Buddy");
+    NativeApps::drawPanelPageIndicator(3);
 }
 
 void renderizarCalendario() {
@@ -1565,8 +1593,8 @@ void renderizarTela() {
         case TELA_RUIDO:
             NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
                 rotinaBarulhoAmbiente.ready(),
-                rotinaBarulhoAmbiente.failedSamples(),
-                rotinaBarulhoAmbiente.restartCount());
+                rotinaBarulhoAmbiente.noiseStateKnown(),
+                rotinaBarulhoAmbiente.noiseDetected());
             break;
         case TELA_REDE: {
             const bool connected = WiFi.status() == WL_CONNECTED;
@@ -1595,6 +1623,24 @@ void renderizarTela() {
                                         bleKeyboardStartFailed);
             break;
     }
+}
+
+void atualizarLedStatus() {
+    const uint32_t agora = millis();
+    const bool tunerActive = stateMachine.getEstado() == TELA_AFINADOR;
+    const StatusLedState tunerLedState = selectTunerLedState(
+        tunerActive, NativeApps::tunerHasSignal(agora),
+        NativeApps::tunerCents());
+    statusLed.update(tunerLedState, agora);
+}
+
+void atualizarBrilhoAfinador() {
+    static bool afinadorAtivoAnterior = false;
+    const bool afinadorAtivo = stateMachine.getEstado() == TELA_AFINADOR;
+    if (afinadorAtivo == afinadorAtivoAnterior) return;
+    M5Cardputer.Display.setBrightness(tunerDisplayBrightness(
+        afinadorAtivo, systemSettings.brightness()));
+    afinadorAtivoAnterior = afinadorAtivo;
 }
 
 void processarRotinas() {
@@ -1804,6 +1850,7 @@ void setup() {
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
     systemSettings.begin();
+    statusLed.begin();
     weatherSettings.begin();
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
     calendarSettings.begin(GOOGLE_CALENDAR_INTERVAL_MINUTES);
@@ -1881,6 +1928,8 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();
+    atualizarBrilhoAfinador();
+    atualizarLedStatus();
     if (stateMachine.getEstado() == TELA_USB_STORAGE) {
         const Keyboard_Class::KeysState keys = M5Cardputer.Keyboard.keysState();
         static bool ejectStatusInicializado = false;
@@ -2370,11 +2419,8 @@ void loop() {
             mostrarFalaTexto("Nota cravada. Dio aprovaria.");
         }
         if (static_cast<int32_t>(orgulhoAfinadorAte - agora) > 0) {
-            desenharIndicadorOrgulhoso();
             M5Cardputer.Display.setTextColor(systemSettings.buddyColor(), BLACK);
             M5Cardputer.Display.drawCenterString("Nota cravada!", 120, 108);
-        } else {
-            desenharIndicadorFoco();
         }
         
     } else if (stateMachine.getEstado() == TELA_RUIDO &&
@@ -2382,8 +2428,8 @@ void loop() {
         ultimaAtualizacaoRuidoTela = agora;
         NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
             rotinaBarulhoAmbiente.ready(),
-            rotinaBarulhoAmbiente.failedSamples(),
-            rotinaBarulhoAmbiente.restartCount());
+            rotinaBarulhoAmbiente.noiseStateKnown(),
+            rotinaBarulhoAmbiente.noiseDetected());
     } else if (stateMachine.getEstado() == TELA_AGENDA &&
                agora - ultimaAtualizacaoAgendaTela >= 1000UL) {
         ultimaAtualizacaoAgendaTela = agora;

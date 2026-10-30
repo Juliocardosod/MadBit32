@@ -2,6 +2,16 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.5.2]
+
+### Melhorado
+
+- Issue #4: monitor de ruído mostra estado e nível relativo; RMS bruto e contadores técnicos de falhas e reinícios saíram da tela principal do app.
+- Indicadores do carrossel ficam no mesmo ponto das telas de clima, eventos e tarefas; a tela do Buddy não exibe contador.
+- LED RGB fica reservado ao afinador, com brilho máximo e cores para indicar a afinação; o brilho da tela sobe temporariamente ao máximo durante o uso e volta ao valor configurado ao sair.
+- A cor do Buddy pode ser escolhida entre nove opções, mantendo verde como padrão.
+- Estilo do Buddy pode alternar entre contorno e preenchimento na cor selecionada, com detalhes em preto.
+
 ## [0.5.1]
 
 ### Corrigido

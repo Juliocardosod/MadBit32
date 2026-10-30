@@ -21,14 +21,21 @@ int main() {
     }
 
     SoundLevelClassifier classifier;
+    assert(!classifier.stateKnown());
+    assert(!classifier.noiseDetected());
     assert(classifier.update(quiet, 256) == NOISE_CHANGE_NONE);
     assert(classifier.update(quiet, 256) == NOISE_CHANGE_SILENCE);
+    assert(classifier.stateKnown());
+    assert(!classifier.noiseDetected());
     assert(classifier.update(loud, 256) == NOISE_CHANGE_NONE);
     assert(classifier.update(loud, 256) == NOISE_CHANGE_NOISE);
+    assert(classifier.noiseDetected());
     assert(classifier.update(middle, 256) == NOISE_CHANGE_NONE);
     assert(classifier.update(middle, 256) == NOISE_CHANGE_NONE);
+    assert(classifier.noiseDetected());
     assert(classifier.update(quiet, 256) == NOISE_CHANGE_NONE);
     assert(classifier.update(quiet, 256) == NOISE_CHANGE_SILENCE);
+    assert(!classifier.noiseDetected());
 
     SoundLevelClassifier centeredClassifier;
     assert(centeredClassifier.update(offsetQuiet, 256) == NOISE_CHANGE_NONE);

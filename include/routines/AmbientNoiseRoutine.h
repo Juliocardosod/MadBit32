@@ -124,6 +124,8 @@ public:
 
     uint16_t rms() const { return lastRms_; }
     bool ready() const { return micEnabled_ && pdmMicCapture().running(); }
+    bool noiseStateKnown() const { return classifier_.stateKnown(); }
+    bool noiseDetected() const { return classifier_.noiseDetected(); }
     uint16_t failedSamples() const { return failedSamples_; }
     uint16_t restartCount() const { return restartCount_; }
 

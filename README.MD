@@ -20,6 +20,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Controles de rotinas em **Menu > Configurações > Rotinas** para ativar/desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria. As preferências ficam salvas no dispositivo.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
+- Em **Menu > Configurações > Sistema**, teste os estilos **Contorno** e **Preenchido**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; contorno é o padrão.
 - Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje e tarefas. As telas de tarefas e eventos não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
 - Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
@@ -41,7 +42,7 @@ O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem
 
 ### Wi-Fi e preferências do dispositivo
 
-Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, volume dos sons de notificação e cor do Buddy.
+Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste o brilho da tela. O LED RGB fica apagado fora do afinador e indica a afinação com brilho máximo; enquanto o afinador estiver aberto, o backlight também sobe ao máximo e volta ao valor configurado ao sair. No Cardputer v1.1, a placa pode não alimentar corretamente o LED RGB quando o backlight está abaixo de 100%. O Buddy pode usar nove cores: verde, ciano, amarelo, branco, azul, roxo, rosa, laranja e vermelho.
 
 ### Google Agenda
 
