@@ -7,8 +7,8 @@
 class StatusLed {
 public:
     StatusLed() : initialized_(false), lastState_(STATUS_LED_OFF),
-                  lastBrightness_(255), lastFrameAt_(0),
-                  powerEnabled_(false) {}
+                  lastBrightness_(255), lastFrameAt_(0), eventState_(STATUS_LED_OFF),
+                  eventStartedAt_(0), eventActive_(false) {}
 
     void begin() {
         pinMode(38, OUTPUT);
@@ -17,32 +17,39 @@ public:
         pixels_[0] = CRGB::Black;
         FastLED.show();
         initialized_ = true;
-        powerEnabled_ = true;
     }
 
-    void update(StatusLedState state, uint8_t ledBrightnessPercent,
+    void signal(StatusLedState state, uint32_t now) {
+        if (!isStatusLedEvent(state)) return;
+        eventState_ = state;
+        eventStartedAt_ = now;
+        eventActive_ = true;
+    }
+
+    void update(StatusLedState routineState, uint8_t ledBrightnessPercent,
                 uint32_t now) {
         if (!initialized_) return;
         if (!statusLedCanRun(ledBrightnessPercent)) {
-            if (powerEnabled_) {
-                pixels_[0] = CRGB::Black;
-                FastLED.setBrightness(0);
-                FastLED.show();
-                digitalWrite(38, LOW);
-                powerEnabled_ = false;
-            }
-            lastState_ = STATUS_LED_OFF;
-            lastBrightness_ = 0;
-            lastFrameAt_ = now;
+            eventActive_ = false;
+            renderOff(0, now);
             return;
         }
-        if (!powerEnabled_) {
-            digitalWrite(38, HIGH);
-            powerEnabled_ = true;
+
+        StatusLedState state = routineState;
+        if (!isRoutineLedState(state) && eventActive_) {
+            if (statusLedEventActive(eventStartedAt_, now)) {
+                state = statusLedEventBlinkOn(eventStartedAt_, now)
+                    ? eventState_ : STATUS_LED_OFF;
+            } else {
+                eventActive_ = false;
+            }
+        }
+        if (state == STATUS_LED_OFF) {
+            renderOff(ledBrightnessPercent, now);
+            return;
         }
 
-        const bool animated = state == STATUS_LED_WIFI_CONNECTING ||
-                              state == STATUS_LED_FOCUS ||
+        const bool animated = state == STATUS_LED_FOCUS ||
                               state == STATUS_LED_TUNER_WAITING;
         if (!animated && state == lastState_ &&
             ledBrightnessPercent == lastBrightness_) {
@@ -80,7 +87,20 @@ private:
     StatusLedState lastState_;
     uint8_t lastBrightness_;
     uint32_t lastFrameAt_;
-    bool powerEnabled_;
+    StatusLedState eventState_;
+    uint32_t eventStartedAt_;
+    bool eventActive_;
+
+    void renderOff(uint8_t requestedBrightness, uint32_t now) {
+        if (lastState_ == STATUS_LED_OFF &&
+            lastBrightness_ == requestedBrightness) return;
+        pixels_[0] = CRGB::Black;
+        FastLED.setBrightness(0);
+        FastLED.show();
+        lastState_ = STATUS_LED_OFF;
+        lastBrightness_ = requestedBrightness;
+        lastFrameAt_ = now;
+    }
 };
 
 #endif

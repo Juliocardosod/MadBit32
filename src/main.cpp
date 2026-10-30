@@ -1601,18 +1601,74 @@ void atualizarLedStatus() {
     const bool noiseActive = stateMachine.getEstado() == TELA_RUIDO ||
         routineSettings.enabled(ROUTINE_NOISE_REACTIONS);
     const wl_status_t wifiState = WiFi.status();
-    const bool internetError =
-        routineSettings.enabled(ROUTINE_NETWORK_ALERTS) &&
-        internetDisponibilidadeConhecida && !internetEstaDisponivel;
-    const StatusLedState ledState = selectStatusLedState(
+    const bool noiseStateKnown = noiseActive &&
+        rotinaBarulhoAmbiente.ready() &&
+        rotinaBarulhoAmbiente.noiseStateKnown();
+    const bool noiseDetected = noiseStateKnown &&
+        rotinaBarulhoAmbiente.noiseDetected();
+    const StatusLedState routineLedState = selectRoutineLedState(
         tunerActive, NativeApps::tunerHasSignal(agora),
         NativeApps::tunerCents(), NativeApps::pomodoroFocusActive(),
-        internetError, !internetError, noiseActive,
-        rotinaBarulhoAmbiente.ready() &&
-            rotinaBarulhoAmbiente.noiseStateKnown(),
-        rotinaBarulhoAmbiente.noiseDetected(),
-        wifiState == WL_IDLE_STATUS, wifiState == WL_CONNECTED);
-    statusLed.update(ledState, systemSettings.ledBrightnessPercent(), agora);
+        noiseStateKnown, noiseDetected);
+
+    static bool wifiStateInitialized = false;
+    static wl_status_t previousWifiState = WL_IDLE_STATUS;
+    const bool wifiConnected = wifiState == WL_CONNECTED;
+    const bool wifiFailure = wifiState == WL_CONNECT_FAILED ||
+        wifiState == WL_NO_SSID_AVAIL || wifiState == WL_CONNECTION_LOST;
+    if (!wifiStateInitialized) {
+        wifiStateInitialized = true;
+        if (wifiConnected) {
+            statusLed.signal(STATUS_LED_WIFI_CONNECTED, agora);
+        } else if (wifiFailure) {
+            statusLed.signal(STATUS_LED_WIFI_ERROR, agora);
+        } else if (wifiState == WL_IDLE_STATUS) {
+            statusLed.signal(STATUS_LED_WIFI_CONNECTING, agora);
+        }
+    } else if (wifiState != previousWifiState) {
+        if (wifiConnected) {
+            statusLed.signal(STATUS_LED_WIFI_CONNECTED, agora);
+        } else if (wifiFailure || previousWifiState == WL_CONNECTED ||
+                   (previousWifiState == WL_IDLE_STATUS &&
+                    wifiState == WL_DISCONNECTED)) {
+            statusLed.signal(STATUS_LED_WIFI_ERROR, agora);
+        } else if (wifiState == WL_IDLE_STATUS) {
+            statusLed.signal(STATUS_LED_WIFI_CONNECTING, agora);
+        }
+    }
+    previousWifiState = wifiState;
+
+    const bool internetKnown =
+        routineSettings.enabled(ROUTINE_NETWORK_ALERTS) &&
+        internetDisponibilidadeConhecida;
+    static bool previousInternetKnown = false;
+    static bool previousInternetAvailable = false;
+    if (internetKnown &&
+        (!previousInternetKnown ||
+         internetEstaDisponivel != previousInternetAvailable)) {
+        if (!internetEstaDisponivel) {
+            statusLed.signal(STATUS_LED_INTERNET_ERROR, agora);
+        } else if (previousInternetKnown) {
+            statusLed.signal(STATUS_LED_WIFI_CONNECTED, agora);
+        }
+    }
+    previousInternetKnown = internetKnown;
+    if (internetKnown) previousInternetAvailable = internetEstaDisponivel;
+
+    static bool noiseStateInitialized = false;
+    static bool previousNoiseDetected = false;
+    if (!noiseStateKnown) {
+        noiseStateInitialized = false;
+    } else {
+        if (noiseStateInitialized && previousNoiseDetected &&
+            !noiseDetected) {
+            statusLed.signal(STATUS_LED_NOISE_QUIET, agora);
+        }
+        previousNoiseDetected = noiseDetected;
+        noiseStateInitialized = true;
+    }
+
+    statusLed.update(routineLedState, systemSettings.ledBrightnessPercent(), agora);
 }
 
 void processarRotinas() {

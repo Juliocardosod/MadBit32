@@ -8,7 +8,7 @@ Este arquivo registra as alterações por versão. Cada PR para `main` deve atua
 
 - Issue #4: monitor de ruído mostra estado e nível relativo; RMS bruto e contadores técnicos de falhas e reinícios saíram da tela principal do app.
 - Indicadores do carrossel ficam no mesmo ponto das telas de clima, eventos e tarefas; a tela do Buddy não exibe contador.
-- LED RGB indica estado de conexão, foco/afinador e ruído ambiente; o brilho da tela e do LED é sincronizado pelo mesmo ajuste. No Cardputer v1.1, o LED pode falhar abaixo do brilho máximo da tela.
+- LED RGB fica apagado em repouso, pisca por um segundo em mudanças de conexão e retorno ao silêncio, e mantém as reações durante foco, afinador e ruído alto. Os brilhos da tela e do LED são configurados separadamente.
 - A cor do Buddy pode ser escolhida entre nove opções, mantendo verde como padrão.
 - O LED de status pode ser desativado nas configurações do sistema.
 

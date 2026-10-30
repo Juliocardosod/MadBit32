@@ -10,7 +10,8 @@ public:
     enum { BUDDY_COLOR_COUNT = 9 };
 
     SystemSettings() : selected_(0), brightness_(128), notificationVolume_(55),
-                       buddyColorIndex_(0), statusLedEnabled_(true) {}
+                       buddyColorIndex_(0), ledBrightnessPercent_(25),
+                       statusLedEnabled_(true) {}
 
     void begin() {
         preferences_.begin("madbit", false);
@@ -20,6 +21,8 @@ public:
         if (notificationVolume_ > 100) notificationVolume_ = 55;
         buddyColorIndex_ = preferences_.getUChar("buddy_color", 0);
         if (buddyColorIndex_ >= BUDDY_COLOR_COUNT) buddyColorIndex_ = 0;
+        ledBrightnessPercent_ = preferences_.getUChar("led_bright", 25);
+        if (ledBrightnessPercent_ > 100) ledBrightnessPercent_ = 25;
         statusLedEnabled_ = preferences_.getBool("led_enabled", true);
         M5Cardputer.Display.setBrightness(brightness_);
     }
@@ -31,15 +34,16 @@ public:
         M5Cardputer.Display.setTextColor(YELLOW, BLACK);
         M5Cardputer.Display.drawString("SISTEMA", 12, 9);
         M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
-        drawRow(0, "Brilho tela/LED: " + String(brightnessPercent()) + "%");
-        drawRow(1, "Volume notificacoes: " +
+        drawRow(0, "Brilho tela: " + String(brightness_) + "/255");
+        drawRow(1, "Brilho LED: " + String(ledBrightnessPercent_) + "%");
+        drawRow(2, "Volume notificacoes: " +
                    String(notificationVolume_) + "%");
-        drawRow(2, "Cor do Buddy: " + String(buddyColorName()));
-        drawRow(3, String("LED de status: ") +
+        drawRow(3, "Cor do Buddy: " + String(buddyColorName()));
+        drawRow(4, String("LED de status: ") +
                       (statusLedEnabled_ ? "Ligado" : "Desligado"));
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
         M5Cardputer.Display.drawString(
-            "RGB pode falhar abaixo de 100%", 12, 106);
+            "RGB pode falhar abaixo de 100%", 12, 108);
         M5Cardputer.Display.setTextColor(GREEN, BLACK);
         M5Cardputer.Display.drawString(";/.: mover ,/: ajustar  `: voltar", 12, 120);
     }
@@ -47,11 +51,11 @@ public:
     bool handle(const Keyboard_Class::KeysState& keys,
                 bool keyUp, bool keyDown, bool keyLeft, bool keyRight) {
         if (keyUp || has(keys, ';')) {
-            selected_ = selected_ ? selected_ - 1 : 3;
+            selected_ = selected_ ? selected_ - 1 : 4;
             return true;
         }
         if (keyDown || has(keys, '.')) {
-            selected_ = (selected_ + 1) % 4;
+            selected_ = (selected_ + 1) % 5;
             return true;
         }
         if (selected_ == 0 && (keyLeft || has(keys, ',')) && brightness_ > 32) {
@@ -66,30 +70,42 @@ public:
             M5Cardputer.Display.setBrightness(brightness_);
             return true;
         }
-        if (selected_ == 2 && (keyLeft || has(keys, ','))) {
+        if (selected_ == 1 && (keyLeft || has(keys, ',')) &&
+            ledBrightnessPercent_ >= 10) {
+            ledBrightnessPercent_ -= 10;
+            preferences_.putUChar("led_bright", ledBrightnessPercent_);
+            return true;
+        }
+        if (selected_ == 1 && (keyRight || has(keys, '/')) &&
+            ledBrightnessPercent_ <= 90) {
+            ledBrightnessPercent_ += 10;
+            preferences_.putUChar("led_bright", ledBrightnessPercent_);
+            return true;
+        }
+        if (selected_ == 3 && (keyLeft || has(keys, ','))) {
             buddyColorIndex_ = buddyColorIndex_
                 ? buddyColorIndex_ - 1 : BUDDY_COLOR_COUNT - 1;
             preferences_.putUChar("buddy_color", buddyColorIndex_);
             return true;
         }
-        if (selected_ == 2 && (keyRight || has(keys, '/'))) {
+        if (selected_ == 3 && (keyRight || has(keys, '/'))) {
             buddyColorIndex_ = (buddyColorIndex_ + 1) % BUDDY_COLOR_COUNT;
             preferences_.putUChar("buddy_color", buddyColorIndex_);
             return true;
         }
-        if (selected_ == 3 &&
+        if (selected_ == 4 &&
             (keyLeft || keyRight || has(keys, ',') || has(keys, '/'))) {
             statusLedEnabled_ = !statusLedEnabled_;
             preferences_.putBool("led_enabled", statusLedEnabled_);
             return true;
         }
-        if (selected_ == 1 && (keyLeft || has(keys, ',')) &&
+        if (selected_ == 2 && (keyLeft || has(keys, ',')) &&
             notificationVolume_ >= 5) {
             notificationVolume_ -= 5;
             preferences_.putUChar("notify_vol", notificationVolume_);
             return true;
         }
-        if (selected_ == 1 && (keyRight || has(keys, '/')) &&
+        if (selected_ == 2 && (keyRight || has(keys, '/')) &&
             notificationVolume_ <= 95) {
             notificationVolume_ += 5;
             preferences_.putUChar("notify_vol", notificationVolume_);
@@ -100,7 +116,7 @@ public:
 
     uint8_t brightness() const { return brightness_; }
     uint8_t ledBrightnessPercent() const {
-        return statusLedEnabled_ ? brightnessPercent() : 0;
+        return statusLedEnabled_ ? ledBrightnessPercent_ : 0;
     }
     uint8_t notificationVolume() const { return notificationVolume_; }
     uint16_t buddyColor() const {
@@ -113,12 +129,8 @@ private:
     uint8_t brightness_;
     uint8_t notificationVolume_;
     uint8_t buddyColorIndex_;
+    uint8_t ledBrightnessPercent_;
     bool statusLedEnabled_;
-
-    uint8_t brightnessPercent() const {
-        return static_cast<uint8_t>(
-            (static_cast<uint16_t>(brightness_) * 100U + 127U) / 255U);
-    }
 
     struct BuddyColorOption {
         const char* name;
@@ -162,10 +174,10 @@ private:
     }
 
     void drawRow(uint8_t row, const String& label) const {
-        const int y = 34 + row * 18;
+        const int y = 28 + row * 16;
         const bool selected = selected_ == row;
         if (selected) {
-            M5Cardputer.Display.drawRoundRect(10, y - 3, 220, 20, 3, YELLOW);
+            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 16, 3, YELLOW);
         }
         M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
         M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
