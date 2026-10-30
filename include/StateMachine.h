@@ -22,7 +22,8 @@ enum EstadoTela {
     TELA_BLE,
     TELA_BLE_KEYBOARD,
     TELA_USB_STORAGE,
-    TELA_CALENDARIO
+    TELA_CALENDARIO,
+    TELA_CONFIG_ROTINAS
 };
 
 class StateMachine {
@@ -72,8 +73,8 @@ public:
         static const EstadoTela paginas[] = {
             TELA_PRINCIPAL,
             TELA_PREVISAO,
-            TELA_TAREFAS,
-            TELA_EVENTOS
+            TELA_EVENTOS,
+            TELA_TAREFAS
         };
         const int totalPaginas = sizeof(paginas) / sizeof(paginas[0]);
         if (direcao == 0) return false;
@@ -125,13 +126,13 @@ public:
             case 0: estadoAtual = TELA_STATUS; break;
             case 1: estadoAtual = TELA_CONFIGURACOES; break;
             case 2: estadoAtual = TELA_POMODORO; break;
-            case 3: estadoAtual = TELA_ORACULO; break;
-            case 4: estadoAtual = TELA_AFINADOR; break;
-            case 5: estadoAtual = TELA_RUIDO; break;
-            case 6: estadoAtual = TELA_REDE; break;
-            case 7: estadoAtual = TELA_BLE; break;
-            case 8: estadoAtual = TELA_BLE_KEYBOARD; break;
-            case 9: estadoAtual = TELA_CALENDARIO; break;
+            case 3: estadoAtual = TELA_CALENDARIO; break;
+            case 4: estadoAtual = TELA_ORACULO; break;
+            case 5: estadoAtual = TELA_AFINADOR; break;
+            case 6: estadoAtual = TELA_RUIDO; break;
+            case 7: estadoAtual = TELA_REDE; break;
+            case 8: estadoAtual = TELA_BLE; break;
+            case 9: estadoAtual = TELA_BLE_KEYBOARD; break;
             default: return false;
         }
         return true;

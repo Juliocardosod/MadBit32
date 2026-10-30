@@ -1,0 +1,8 @@
+#ifndef MADBIT_FIRMWARE_VERSION_H
+#define MADBIT_FIRMWARE_VERSION_H
+
+#ifndef MADBIT_FIRMWARE_VERSION
+#define MADBIT_FIRMWARE_VERSION "desconhecida"
+#endif
+
+#endif

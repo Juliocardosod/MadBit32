@@ -2,6 +2,20 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.5.0]
+
+### Adicionado
+
+- Tela central de Rotinas para ativar ou desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria.
+- Preferências das rotinas salvas no dispositivo, com migração automática da configuração anterior da Agenda.
+
+### Alterado
+
+- Aplicativo Calendário movido para perto do início do menu; seus dados sob demanda continuam disponíveis mesmo com os avisos da Agenda desativados.
+- Ajuste do intervalo da Agenda separado da opção de ativar ou desativar sua rotina.
+- Telas do carrossel reorganizadas para Buddy, clima, eventos de hoje e tarefas.
+- Versão do firmware exibida no diagnóstico de status, lida do arquivo `VERSION` durante a compilação; a leitura RMS foi removida dessa tela.
+
 ## [0.4.0]
 
 ### Adicionado

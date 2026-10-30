@@ -506,7 +506,7 @@ template <typename Keys>
 inline void drawTasks(const Keys& keys) {
     frame("LISTA DE TAREFAS");
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString("3/4", 226, 9);
+    M5Cardputer.Display.drawRightString("4/4", 226, 9);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (taskEditing) {
         M5Cardputer.Display.drawString("Nova tarefa:", 14, 34);

@@ -16,7 +16,8 @@ static const char GOOGLE_CALENDAR_ENDPOINT[] = "";
 static const char GOOGLE_CALENDAR_KEY[] = "";
 #endif
 
-// Ativa por padrao; o menu pode desativar. Intervalo: 1 a 60 min.
+// Ativa por padrao; pode ser desativada em Configuracoes > Rotinas.
+// Intervalo: 1 a 60 min.
 static const bool GOOGLE_CALENDAR_ENABLED = true;
 static const uint8_t GOOGLE_CALENDAR_INTERVAL_MINUTES = 5;
 
