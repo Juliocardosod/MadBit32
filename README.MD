@@ -7,7 +7,7 @@ Firmware para o **M5Stack Cardputer V1**, com um buddy de estética DEV/Rock. O 
 - Placa: M5Stack Cardputer V1, com ESP32-S3 e 8 MB de flash.
 - Tela: 240 × 135 pixels.
 - Framework: Arduino, gerenciado pelo PlatformIO.
-- Microfone e alto-falante integrados; cartão microSD usado pelo armazenamento USB.
+- Microfone e alto-falante integrados; USB CDC disponível para monitor serial durante a execução do firmware.
 
 O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardputer`.
 
@@ -57,10 +57,6 @@ A integração consulta os eventos de todas as agendas próprias ou inscritas na
 
 `GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
 
-### Armazenamento USB
-
-Em **Menu > Configurações > Armazenamento USB**, o Cardputer pode compartilhar o cartão microSD conectado como unidade USB. Insira e ejete o cartão com segurança pelo computador antes de sair da tela; ao encerrar, o firmware reinicia o dispositivo.
-
 ## Controles
 
 | Controle | Ação |
@@ -94,7 +90,7 @@ pio run -e esp32s3 --target upload
 pio device monitor -b 115200
 ```
 
-A compilação pode ser feita sem `GoogleCalendarCredentials.h`; nesse caso, a integração com a agenda fica sem configuração. Para instruções específicas de hardware e áudio, veja os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
+O perfil usa o modo de hardware USB Serial/JTAG (`ARDUINO_USB_MODE=1`) e mantém o USB CDC ativo desde a inicialização (`ARDUINO_USB_CDC_ON_BOOT=1`) para monitor serial durante o uso normal. O upload usa os resets `usb-reset` e `watchdog-reset` para entrar e sair do bootloader sem pressionar G0. A primeira gravação com este modo pode exigir entrada manual no modo de download para substituir o firmware anterior; depois, os uploads reiniciam o ESP32-S3 automaticamente antes e depois da gravação. O firmware não alterna para armazenamento em massa USB nem reinicia ao sair de uma tela de armazenamento. A compilação pode ser feita sem `GoogleCalendarCredentials.h`; nesse caso, a integração com a agenda fica sem configuração. Para instruções específicas de hardware e áudio, veja os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
 
 ## Estrutura do projeto
 
@@ -120,7 +116,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; e a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy. Esta PR avança para `0.6.0` e inclui eventos de agendas compartilhadas. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; e a `0.6.0`, eventos de agendas compartilhadas. Esta PR avança para `0.7.0` e remove o armazenamento USB para manter a serial disponível durante a execução. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 
