@@ -22,6 +22,7 @@ class UsbSerialModeTest(unittest.TestCase):
     def test_native_usb_serial_is_enabled_at_boot(self):
         platformio = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         self.assertIn("-D ARDUINO_USB_MODE=1", platformio)
+        self.assertNotIn("-DARDUINO_USB_MODE=1", platformio)
         self.assertIn("-D ARDUINO_USB_CDC_ON_BOOT=1", platformio)
 
     def test_upload_uses_usb_serial_jtag_reset_sequence(self):
