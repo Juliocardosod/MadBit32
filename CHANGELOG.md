@@ -2,6 +2,12 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.7.1]
+
+### Adicionado
+
+- Controlador determinístico de humor combina foco, ruído, conclusão de foco/afinação, conectividade, clima e lembretes da Agenda para escolher reações do Buddy.
+
 ## [0.7.0]
 
 ### Alterado
