@@ -7,6 +7,7 @@ Este arquivo registra as alterações por versão. Cada PR para `main` deve atua
 ### Alterado
 
 - Removido o acesso ao microSD como armazenamento USB para manter o USB CDC disponível para comunicação serial durante a execução normal.
+- Upload via USB Serial/JTAG configurado para entrar e sair do bootloader automaticamente, sem pressionar G0.
 
 ## [0.6.0]
 
