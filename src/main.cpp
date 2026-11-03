@@ -6,6 +6,7 @@
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
 #include "personality/BuddyProgress.h"
+#include "personality/BuddyMoodController.h"
 #include "personality/FaceIdlePolicy.h"
 #include "personality/FaceFillMask.h"
 #include "personality/ArpeggioPlayer.h"
@@ -102,6 +103,7 @@ uint32_t carinhoAte = 0;
 PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
 Preferences memoriaBuddy;
 BuddyProgress progressoBuddy;
+BuddyMoodController humorBuddy;
 uint8_t paginaStatusSelecionada = 0;
 uint8_t indiceConquistaVisivel = 0;
 const uint8_t STATUS_CONQUISTAS_VISIVEIS = 5;
@@ -445,24 +447,28 @@ void atualizarProgressoPomodoro() {
 
     pomodorosSalvos = concluidos;
     memoriaBuddy.putUInt("pomodoros", pomodorosSalvos);
+    humorBuddy.observe(BUDDY_MOOD_FOCUS_COMPLETED, millis());
     concederXp(BUDDY_ACTION_POMODORO, millis());
+    const FaceReaction reacao = humorBuddy.reaction(millis());
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        escolherReacao(FACE_MUSICA, PHRASES_POMODORO);
+        escolherReacao(reacao, PHRASES_POMODORO);
         renderizarTela();
     } else {
-        registrarReacaoApp(FACE_MUSICA, PHRASES_POMODORO);
+        registrarReacaoApp(reacao, PHRASES_POMODORO);
     }
 }
 
 void atualizarProgressoAfinador() {
     if (NativeApps::tunerSuccessCount == afinacoesConfirmadasVistas) return;
     afinacoesConfirmadasVistas = NativeApps::tunerSuccessCount;
+    humorBuddy.observe(BUDDY_MOOD_TUNER_SUCCESS, millis());
     concederXp(BUDDY_ACTION_TUNER, millis());
+    const FaceReaction reacao = humorBuddy.reaction(millis());
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
+        escolherReacao(reacao, PHRASES_MUSIC);
         renderizarTela();
     } else {
-        registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
+        registrarReacaoApp(reacao, PHRASES_MUSIC);
     }
 }
 
@@ -601,6 +607,7 @@ void avisarProximoEvento(uint32_t agoraMs) {
     if (chave == ultimoEventoLembrado) return;
 
     ultimoEventoLembrado = chave;
+    humorBuddy.observe(BUDDY_MOOD_CALENDAR_REMINDER, agoraMs);
     solicitarSomNotificacao(ARPEGGIO_AGENDA, somAgendaPendente, agoraMs);
     mensagemLembreteAgenda = String("Em ate ") + marcoTexto + " min: " +
                              evento->title;
@@ -609,7 +616,7 @@ void avisarProximoEvento(uint32_t agoraMs) {
     falaVisivel = true;
     sumirFalaEm = agoraMs + 8000UL;
     proximaFalaEm = sumirFalaEm + 1000UL;
-    escolherFace(FACE_CURIOSO);
+    escolherFace(humorBuddy.reaction(agoraMs));
     grupoFrasesAtual = PHRASES_AGENDA;
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         renderizarTela();
@@ -629,12 +636,14 @@ void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
             internetEstaDisponivel = true;
             internetDisponibilidadeConhecida = true;
             if (!routineSettings.enabled(ROUTINE_NETWORK_ALERTS)) return;
+            humorBuddy.observe(BUDDY_MOOD_CONNECTION_RESTORED, agora);
             mostrarAvisoBuddy("REDE", "ONLINE", GREEN);
+            const FaceReaction reacao = humorBuddy.reaction(agora);
             if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-                escolherReacao(FACE_CURIOSO, PHRASES_INTERNET_UP);
+                escolherReacao(reacao, PHRASES_INTERNET_UP);
                 renderizarTela();
             } else {
-                registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERNET_UP);
+                registrarReacaoApp(reacao, PHRASES_INTERNET_UP);
             }
         } else {
             internetEstaDisponivel = true;
@@ -652,12 +661,14 @@ void processarResultadoInternet(bool disponivel, uint32_t verificadoEm) {
     internetEstaDisponivel = false;
     internetDisponibilidadeConhecida = true;
     if (!routineSettings.enabled(ROUTINE_NETWORK_ALERTS)) return;
+    humorBuddy.observe(BUDDY_MOOD_CONNECTION_LOST, agora);
     mostrarAvisoBuddy("REDE", "OFFLINE", RED);
+    const FaceReaction reacao = humorBuddy.reaction(agora);
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        escolherReacao(FACE_CONFUSO, PHRASES_INTERNET_DOWN);
+        escolherReacao(reacao, PHRASES_INTERNET_DOWN);
         renderizarTela();
     } else {
-        registrarReacaoApp(FACE_CURIOSO, PHRASES_INTERNET_DOWN);
+        registrarReacaoApp(reacao, PHRASES_INTERNET_DOWN);
     }
 }
 
@@ -1615,15 +1626,23 @@ void atualizarBrilhoAfinador() {
 }
 
 void processarRotinas() {
+    const uint32_t agora = millis();
+    humorBuddy.setFocusActive(
+        NativeApps::pomodoroFocusActive() ||
+            stateMachine.getEstado() == TELA_AFINADOR,
+        agora);
+    if (!routineSettings.enabled(ROUTINE_NOISE_REACTIONS)) {
+        humorBuddy.resetNoise(agora);
+    }
+
     // O afinador precisa do microfone sem concorrencia da rotina ambiente.
     if (stateMachine.getEstado() == TELA_AFINADOR) {
         return;
     }
     RoutineEvent eventos[RoutineManager::MAX_ROUTINES];
     const size_t quantidade = gerenciadorRotinas.update(
-        millis(), eventos, RoutineManager::MAX_ROUTINES);
+        agora, eventos, RoutineManager::MAX_ROUTINES);
     bool mudou = false;
-    const uint32_t agora = millis();
     const bool semInternet =
                              routineSettings.enabled(ROUTINE_NETWORK_ALERTS) &&
                              internetDisponibilidadeConhecida &&
@@ -1639,7 +1658,8 @@ void processarRotinas() {
     for (size_t i = 0; i < quantidade; ++i) {
         if (eventos[i] == ROUTINE_EVENT_AMBIENT_NOISE) {
             if (!routineSettings.enabled(ROUTINE_NOISE_REACTIONS)) continue;
-            escolherFace(FACE_IRRITADO);
+            humorBuddy.observe(BUDDY_MOOD_NOISE_STARTED, agora);
+            escolherFace(humorBuddy.reaction(agora));
             grupoFrasesAtual = PHRASES_NOISE;
             if ((!ultimoArpejoDeRuido ||
                  agora - ultimoArpejoDeRuido >= 90000UL) &&
@@ -1658,7 +1678,8 @@ void processarRotinas() {
             mudou = true;
         } else if (eventos[i] == ROUTINE_EVENT_AMBIENT_SILENCE) {
             if (!routineSettings.enabled(ROUTINE_NOISE_REACTIONS)) continue;
-            escolherFace(FACE_ALIVIADO);
+            if (!humorBuddy.observe(BUDDY_MOOD_NOISE_ENDED, agora)) continue;
+            escolherFace(humorBuddy.reaction(agora));
             grupoFrasesAtual = PHRASES_SILENCE;
             if (!ultimaFalaAmbiente || agora - ultimaFalaAmbiente >= 30000UL) {
                 mostrarFalaTexto("O silencio voltou. Meus circuitos agradecem.");
@@ -1674,10 +1695,14 @@ void processarRotinas() {
 
     // A tela principal também ganha vida sem depender do microfone.
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
-        if (reacaoAtual != FACE_IRONIA && reacaoVoltaParaPadraoEm &&
-            static_cast<int32_t>(agora - reacaoVoltaParaPadraoEm) >= 0) {
-            escolherFace(FACE_IRONIA);
-            ultimaReacaoIdle = agora;
+        const FaceReaction reacaoHumor = humorBuddy.reaction(agora);
+        const bool intervaloReacaoCumprido =
+            !reacaoVoltaParaPadraoEm ||
+            static_cast<int32_t>(agora - reacaoVoltaParaPadraoEm) >= 0;
+        if (reacaoAtual != reacaoHumor &&
+            (reacaoAtual == FACE_IRONIA || intervaloReacaoCumprido)) {
+            escolherFace(reacaoHumor);
+            if (reacaoHumor == FACE_IRONIA) ultimaReacaoIdle = agora;
             mudou = true;
         } else if (routineSettings.enabled(ROUTINE_IDLE_BUDDY) &&
                    FaceIdlePolicy::shouldAlternate(
@@ -1965,7 +1990,8 @@ void loop() {
             const PhraseGroup grupoClima = selecionarGrupoClimatico();
             if (routineSettings.enabled(ROUTINE_WEATHER) &&
                 avisarClima(grupoClima, weatherDisplay.temperature())) {
-                escolherFace(FACE_CURIOSO);
+                humorBuddy.observe(BUDDY_MOOD_WEATHER_CHANGED, millis());
+                escolherFace(humorBuddy.reaction(millis()));
                 grupoFrasesAtual = grupoClima;
                 if (stateMachine.getEstado() == TELA_PRINCIPAL) {
                     mostrarFala(grupoClima);
@@ -2089,9 +2115,15 @@ void loop() {
                 if (tela == TELA_BLE_KEYBOARD) bleKeyboard.stop();
                 if (tela == TELA_AFINADOR) NativeApps::tunerEnd();
                 stateMachine.voltar();
+                humorBuddy.setFocusActive(
+                    NativeApps::pomodoroFocusActive() ||
+                        stateMachine.getEstado() == TELA_AFINADOR,
+                    millis());
                 if (stateMachine.getEstado() == TELA_PRINCIPAL) {
                     if (reacaoAppPendente) {
-                        escolherReacao(FACE_CURIOSO, grupoReacaoAppPendente);
+                        FaceReaction reacao = humorBuddy.reaction(millis());
+                        if (reacao == FACE_IRONIA) reacao = FACE_CURIOSO;
+                        escolherReacao(reacao, grupoReacaoAppPendente);
                         reacaoAppPendente = false;
                     } else {
                         mostrarFala(PHRASES_INTERACTION);
