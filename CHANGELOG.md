@@ -2,6 +2,12 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.8.0]
+
+### Adicionado
+
+- Tela Spotify no carrossel e na mensagem da Home, com capa, faixa atual, controles, reações e XP por novas faixas via Web API e OAuth PKCE.
+
 ## [0.7.1]
 
 ### Adicionado

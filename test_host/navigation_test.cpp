@@ -10,6 +10,7 @@ int main() {
     const EstadoTela carousel[] = {
         TELA_PREVISAO,
         TELA_EVENTOS,
+        TELA_SPOTIFY,
         TELA_TAREFAS,
         TELA_PRINCIPAL
     };
@@ -21,6 +22,7 @@ int main() {
 
     const EstadoTela reverseCarousel[] = {
         TELA_TAREFAS,
+        TELA_SPOTIFY,
         TELA_EVENTOS,
         TELA_PREVISAO,
         TELA_PRINCIPAL

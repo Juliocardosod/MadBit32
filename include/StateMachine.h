@@ -19,6 +19,7 @@ enum EstadoTela {
     TELA_RUIDO,
     TELA_REDE,
     TELA_TAREFAS,
+    TELA_SPOTIFY,
     TELA_BLE,
     TELA_BLE_KEYBOARD,
     TELA_CALENDARIO,
@@ -73,6 +74,7 @@ public:
             TELA_PRINCIPAL,
             TELA_PREVISAO,
             TELA_EVENTOS,
+            TELA_SPOTIFY,
             TELA_TAREFAS
         };
         const int totalPaginas = sizeof(paginas) / sizeof(paginas[0]);
@@ -95,7 +97,8 @@ public:
 
     bool estaNoPainelHorizontal() const {
         return estadoAtual == TELA_PRINCIPAL || estadoAtual == TELA_PREVISAO ||
-               estadoAtual == TELA_TAREFAS || estadoAtual == TELA_EVENTOS;
+             estadoAtual == TELA_TAREFAS || estadoAtual == TELA_EVENTOS ||
+             estadoAtual == TELA_SPOTIFY;
     }
 
     void proximaOpcaoMenu(int maxOpcoes = NUM_OPCOES_MENU) {

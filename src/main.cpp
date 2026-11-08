@@ -29,6 +29,7 @@
 #include "WeatherDisplay.h"
 #include "GoogleCalendar.h"
 #include "FirmwareVersion.h"
+#include "apps/SpotifyPlayback.h"
 
 static_assert(sizeof(epd_bitmap_madbit_ironia_1) ==
                   MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT / 8,
@@ -48,13 +49,20 @@ WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
 String mensagemEventoAgenda;
 String tituloEventoAgendaAtual;
+String mensagemSpotifyInicio;
+String ultimaFaixaSpotifyPremiada;
+String ultimaFaixaSpotifyNoHome;
 bool eventoAgendaEmCurso = false;
 bool tituloAgendaVisivel = false;
 uint32_t proximaAlternanciaAgenda = 0;
+uint32_t proximaMensagemSpotifyHome = 0;
+uint8_t etapaMensagemSpotifyHome = 0;
+bool rodizioSpotifyHomeAtivo = false;
 uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
 ArpeggioPlayer arpejador;
 BleKeyboard bleKeyboard;
+SpotifyPlayback spotifyPlayback;
 bool bleKeyboardStartFailed = false;
 bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
@@ -108,7 +116,7 @@ uint8_t paginaStatusSelecionada = 0;
 uint8_t indiceConquistaVisivel = 0;
 const uint8_t STATUS_CONQUISTAS_VISIVEIS = 5;
 const char* const CHAVES_ACOES_XP[BUDDY_ACTION_COUNT] = {
-    "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner"
+    "xp_affection", "xp_pomodoro", "xp_task", "xp_tuner", "xp_music"
 };
 uint32_t pomodorosSalvos = 0;
 uint32_t afinacoesConfirmadasVistas = 0;
@@ -194,6 +202,7 @@ void persistirProgressoBuddy() {
     memoriaBuddy.putUInt("buddy_ach_mask", progressoBuddy.achievementMask());
     memoriaBuddy.putBool("buddy_stats_v1", true);
     memoriaBuddy.putBool("buddy_stats_v2", true);
+    memoriaBuddy.putBool("buddy_stats_v3", true);
 }
 
 void concederXp(BuddyAction acao, uint32_t agora) {
@@ -369,13 +378,20 @@ void mostrarFala(PhraseGroup grupoFrases) {
 }
 
 bool alternarTituloEventoAgenda(uint32_t agora) {
+    const bool musicaPrioritaria =
+        stateMachine.getEstado() == TELA_PRINCIPAL &&
+        spotifyPlayback.isPlaying() && spotifyPlayback.trackName().length();
     const String titulo = googleCalendar.activeEventMessage();
     if (!titulo.length()) {
         if (!eventoAgendaEmCurso) return false;
         eventoAgendaEmCurso = false;
         tituloAgendaVisivel = false;
         tituloEventoAgendaAtual = "";
-        falaVisivel = false;
+        if (!musicaPrioritaria) {
+            falaVisivel = false;
+        } else {
+            proximaMensagemSpotifyHome = 0;
+        }
         proximaFalaEm = agora + static_cast<uint32_t>(random(45000, 120001));
         return true;
     }
@@ -383,18 +399,27 @@ bool alternarTituloEventoAgenda(uint32_t agora) {
     eventoAgendaEmCurso = true;
     if (titulo != tituloEventoAgendaAtual) {
         tituloEventoAgendaAtual = titulo;
-        escolherFace(FACE_CURIOSO);
+        if (!musicaPrioritaria) escolherFace(FACE_CURIOSO);
         grupoFrasesAtual = PHRASES_AGENDA;
-        if (stateMachine.getEstado() != TELA_PRINCIPAL) {
+        if (stateMachine.getEstado() != TELA_PRINCIPAL &&
+            !spotifyPlayback.isPlaying()) {
             reacaoAppPendente = true;
             grupoReacaoAppPendente = PHRASES_AGENDA;
         }
         mensagemEventoAgenda = titulo;
         tituloAgendaVisivel = true;
-        mensagemAtual = mensagemEventoAgenda.c_str();
-        falaVisivel = true;
+        if (!musicaPrioritaria) {
+            mensagemAtual = mensagemEventoAgenda.c_str();
+            falaVisivel = true;
+        }
         proximaAlternanciaAgenda = agora + 7000UL;
-        return true;
+        return !musicaPrioritaria;
+    }
+    if (musicaPrioritaria) {
+        if (static_cast<int32_t>(agora - proximaAlternanciaAgenda) >= 0) {
+            proximaAlternanciaAgenda = agora + 7000UL;
+        }
+        return false;
     }
     if (static_cast<int32_t>(agora - proximaAlternanciaAgenda) < 0) return false;
 
@@ -409,6 +434,64 @@ bool alternarTituloEventoAgenda(uint32_t agora) {
     }
     falaVisivel = true;
     proximaAlternanciaAgenda = agora + 7000UL;
+    return true;
+}
+
+bool atualizarMensagemSpotifyHome(uint32_t agora) {
+    const bool reproduzindo =
+        stateMachine.getEstado() == TELA_PRINCIPAL &&
+        spotifyPlayback.isPlaying() && spotifyPlayback.trackName().length();
+    if (!reproduzindo) {
+        if (!rodizioSpotifyHomeAtivo) return false;
+        rodizioSpotifyHomeAtivo = false;
+        ultimaFaixaSpotifyNoHome = "";
+        proximaMensagemSpotifyHome = 0;
+        if (eventoAgendaEmCurso) {
+            mensagemEventoAgenda = googleCalendar.activeEventMessage();
+            mensagemAtual = mensagemEventoAgenda.c_str();
+            tituloAgendaVisivel = true;
+            falaVisivel = mensagemEventoAgenda.length() > 0;
+            proximaAlternanciaAgenda = agora + 7000UL;
+        } else {
+            falaVisivel = false;
+            proximaFalaEm = agora;
+        }
+        return true;
+    }
+
+    const String uri = spotifyPlayback.trackUri();
+    if (!rodizioSpotifyHomeAtivo || uri != ultimaFaixaSpotifyNoHome) {
+        rodizioSpotifyHomeAtivo = true;
+        ultimaFaixaSpotifyNoHome = uri;
+        etapaMensagemSpotifyHome = 0;
+        proximaMensagemSpotifyHome = 0;
+    }
+    if (proximaMensagemSpotifyHome &&
+        static_cast<int32_t>(agora - proximaMensagemSpotifyHome) < 0) {
+        return false;
+    }
+
+    if (etapaMensagemSpotifyHome == 0 || etapaMensagemSpotifyHome == 2) {
+        mensagemSpotifyInicio = spotifyPlayback.artistName();
+        if (mensagemSpotifyInicio.length()) mensagemSpotifyInicio += " - ";
+        mensagemSpotifyInicio += spotifyPlayback.trackName();
+        mensagemAtual = mensagemSpotifyInicio.c_str();
+    } else if (etapaMensagemSpotifyHome == 3 && eventoAgendaEmCurso) {
+        mensagemEventoAgenda = googleCalendar.activeEventMessage();
+        if (mensagemEventoAgenda.length()) {
+            mensagemAtual = mensagemEventoAgenda.c_str();
+        } else {
+            mensagemAtual = seletorFrases.choose(
+                PHRASES_MUSIC, static_cast<uint32_t>(random(0, 1000000)));
+        }
+    } else {
+        mensagemAtual = seletorFrases.choose(
+            PHRASES_MUSIC, static_cast<uint32_t>(random(0, 1000000)));
+    }
+    falaVisivel = true;
+    sumirFalaEm = agora + 8000UL;
+    proximaMensagemSpotifyHome = agora + 7000UL;
+    etapaMensagemSpotifyHome = (etapaMensagemSpotifyHome + 1) % 4;
     return true;
 }
 
@@ -611,6 +694,10 @@ void avisarProximoEvento(uint32_t agoraMs) {
     solicitarSomNotificacao(ARPEGGIO_AGENDA, somAgendaPendente, agoraMs);
     mensagemLembreteAgenda = String("Em ate ") + marcoTexto + " min: " +
                              evento->title;
+    if (stateMachine.getEstado() == TELA_PRINCIPAL &&
+        spotifyPlayback.isPlaying()) {
+        proximaMensagemSpotifyHome = 0;
+    }
     mostrarAvisoBuddy("AGENDA", marcoTexto + " MIN", YELLOW, 5000UL);
     mensagemAtual = mensagemLembreteAgenda.c_str();
     falaVisivel = true;
@@ -1213,6 +1300,7 @@ void renderizarStatusXp() {
     char foco[32];
     char tarefas[32];
     char afinador[32];
+    char musica[32];
     snprintf(carinho, sizeof(carinho), "Carinho +5: %lu",
              static_cast<unsigned long>(
                  progressoBuddy.actionCount(BUDDY_ACTION_AFFECTION)));
@@ -1225,12 +1313,15 @@ void renderizarStatusXp() {
     snprintf(afinador, sizeof(afinador), "Afinador +15: %lu",
              static_cast<unsigned long>(
                  progressoBuddy.actionCount(BUDDY_ACTION_TUNER)));
+    snprintf(musica, sizeof(musica), "Musica +10: %lu",
+             static_cast<unsigned long>(
+                 progressoBuddy.actionCount(BUDDY_ACTION_MUSIC)));
     M5Cardputer.Display.drawString(carinho, 16, 73);
     M5Cardputer.Display.drawString(foco, 126, 73);
     M5Cardputer.Display.drawString(tarefas, 16, 89);
     M5Cardputer.Display.drawString(afinador, 126, 89);
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawString("Contadores iniciados nesta versao", 16, 104);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawString(musica, 16, 104);
     desenharNavegacaoStatus();
 }
 
@@ -1400,6 +1491,48 @@ void renderizarEventosHoje() {
     NativeApps::drawPanelPageIndicator(3);
 }
 
+String limitarTextoSpotify(const String& texto, size_t maximo) {
+    if (texto.length() <= maximo) return texto;
+    return texto.substring(0, maximo - 3) + "...";
+}
+
+void renderizarSpotify() {
+    M5Cardputer.Display.fillScreen(BLACK);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.drawString("SPOTIFY", 8, 5);
+    M5Cardputer.Display.drawFastHLine(8, 18, 224, DARKGREY);
+
+    if (spotifyPlayback.artworkSize()) {
+        M5Cardputer.Display.drawJpg(spotifyPlayback.artworkData(),
+            spotifyPlayback.artworkSize(), 10, 30, 70, 70, 0, 0, 1.0f);
+    } else {
+        M5Cardputer.Display.drawRoundRect(10, 30, 70, 70, 3, GREEN);
+        M5Cardputer.Display.setTextColor(GREEN, BLACK);
+        M5Cardputer.Display.drawCenterString("SPOTIFY", 45, 59);
+    }
+
+    if (spotifyPlayback.trackName().length()) {
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawString(
+            limitarTextoSpotify(spotifyPlayback.trackName(), 23), 91, 39);
+        M5Cardputer.Display.setTextColor(CYAN, BLACK);
+        M5Cardputer.Display.drawString(
+            limitarTextoSpotify(spotifyPlayback.artistName(), 22), 91, 57);
+        M5Cardputer.Display.setTextColor(
+            spotifyPlayback.isPlaying() ? GREEN : YELLOW, BLACK);
+        M5Cardputer.Display.drawString(
+            spotifyPlayback.isPlaying() ? "TOCANDO" : "PAUSADO", 91, 77);
+    } else {
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawString("Nenhuma faixa", 91, 43);
+    }
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString(spotifyPlayback.status(), 120, 104);
+    NativeApps::drawPanelFooter("; anterior  ENTER play/pause  . proxima");
+    NativeApps::drawPanelPageIndicator(5);
+}
+
 void renderizarCalendario() {
     const CalendarDate& selecionada = calendarBrowser.selectedDate();
     if (calendarBrowser.status() == "Aguardando horario NTP") {
@@ -1560,6 +1693,9 @@ void renderizarTela() {
         case TELA_EVENTOS:
             renderizarEventosHoje();
             break;
+        case TELA_SPOTIFY:
+            renderizarSpotify();
+            break;
         case TELA_CALENDARIO:
             renderizarCalendario();
             break;
@@ -1716,6 +1852,7 @@ void processarRotinas() {
         }
 
         if (routineSettings.enabled(ROUTINE_IDLE_BUDDY) &&
+            !spotifyPlayback.isPlaying() &&
             !eventoAgendaEmCurso && !carinhoAtivo &&
             static_cast<int32_t>(agora - proximaFalaEm) >= 0) {
             if (grupoFrasesAtual == PHRASES_TIME) {
@@ -1851,11 +1988,13 @@ void setup() {
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
     calendarSettings.begin(GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
+    ultimaFaixaSpotifyPremiada = memoriaBuddy.getString("spotify_track", "");
     NativeApps::loadTasks(memoriaBuddy);
     const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
     const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
     const bool metricasV1Salvas = memoriaBuddy.getBool("buddy_stats_v1", false);
     const bool metricasV2Salvas = memoriaBuddy.getBool("buddy_stats_v2", false);
+    const bool metricasV3Salvas = memoriaBuddy.getBool("buddy_stats_v3", false);
     if (metricasV1Salvas) {
         uint32_t contagensAcoes[BUDDY_ACTION_COUNT];
         for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
@@ -1863,9 +2002,16 @@ void setup() {
         }
         const uint32_t xpTotalSalvo = memoriaBuddy.getUInt("buddy_xp_all", 0);
         if (metricasV2Salvas) {
+            uint32_t mascaraConquistas =
+                memoriaBuddy.getUInt("buddy_ach_mask", 0);
+            if (!metricasV3Salvas) {
+                mascaraConquistas =
+                    BuddyProgress::migrateAchievementMaskWithoutMusic(
+                        mascaraConquistas);
+            }
             progressoBuddy.restore(
                 nivelBuddySalvo, xpBuddySalvo, xpTotalSalvo, contagensAcoes,
-                memoriaBuddy.getUInt("buddy_ach_mask", 0));
+                mascaraConquistas);
         } else {
             progressoBuddy.restore(
                 nivelBuddySalvo, xpBuddySalvo, xpTotalSalvo, contagensAcoes);
@@ -1873,7 +2019,7 @@ void setup() {
     } else {
         progressoBuddy.restore(nivelBuddySalvo, xpBuddySalvo);
     }
-    if (!metricasV2Salvas) {
+    if (!metricasV3Salvas) {
         persistirProgressoBuddy();
     }
     ultimaGravacaoProgressoBuddy = millis();
@@ -1973,6 +2119,31 @@ void loop() {
     atualizarIdadePelaBateria();
 
     const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
+    const EstadoTela telaAntesSpotify = stateMachine.getEstado();
+    const String uriSpotifyAntes = spotifyPlayback.trackUri();
+    const bool spotifyTocavaAntes = spotifyPlayback.isPlaying();
+    const bool spotifyMudou = spotifyPlayback.update(
+        telaAntesSpotify == TELA_SPOTIFY || telaAntesSpotify == TELA_PRINCIPAL,
+        wifiConectado, millis());
+    const String uriSpotifyAtual = spotifyPlayback.trackUri();
+    const bool faixaSpotifyNova = spotifyPlayback.isPlaying() &&
+        uriSpotifyAtual.length() && uriSpotifyAtual != uriSpotifyAntes;
+    if (spotifyPlayback.isPlaying() &&
+        (!spotifyTocavaAntes || faixaSpotifyNova)) {
+        if (telaAntesSpotify == TELA_PRINCIPAL) {
+            escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
+        } else {
+            registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
+        }
+    }
+    if (faixaSpotifyNova && uriSpotifyAtual != ultimaFaixaSpotifyPremiada) {
+        ultimaFaixaSpotifyPremiada = uriSpotifyAtual;
+        memoriaBuddy.putString("spotify_track", ultimaFaixaSpotifyPremiada);
+        concederXp(BUDDY_ACTION_MUSIC, millis());
+    }
+    if (spotifyMudou && stateMachine.getEstado() == TELA_SPOTIFY) {
+        renderizarSpotify();
+    }
     atualizarRotinaHorario(wifiConectado, millis());
     atualizarRelogioInicio();
     const bool telaPrevisaoAtiva = stateMachine.getEstado() == TELA_PREVISAO;
@@ -2016,6 +2187,8 @@ void loop() {
     memorizarDiaComAgenda();
     avisarProximoEvento(millis());
     const bool agendaMudou = alternarTituloEventoAgenda(millis());
+    const bool mensagemSpotifyHomeMudou =
+        atualizarMensagemSpotifyHome(millis());
     static uint32_t ultimaRevisaoAgenda = 0;
     const bool listaAgendaMudou = googleCalendar.revision() != ultimaRevisaoAgenda;
     ultimaRevisaoAgenda = googleCalendar.revision();
@@ -2048,7 +2221,8 @@ void loop() {
     }
     if (calendarioBrowserMudou ||
         ((climaAtualizado || wifiMudou || agendaMudou || listaAgendaMudou ||
-          iconeAgendaMudou || climaMudouDeVerdade) &&
+          iconeAgendaMudou || climaMudouDeVerdade ||
+          mensagemSpotifyHomeMudou) &&
          (stateMachine.estaNoPainelHorizontal() ||
           stateMachine.getEstado() == TELA_CALENDARIO))) {
         renderizarTela();
@@ -2174,7 +2348,24 @@ void loop() {
         } else if (stateMachine.estaNoPainelHorizontal() &&
                    (leftArrow || rightArrow)) {
             stateMachine.navegarPainelHorizontal(rightArrow ? 1 : -1);
+            if (stateMachine.getEstado() == TELA_SPOTIFY) {
+                spotifyPlayback.requestRefresh();
+            }
             redesenhar = true;
+        } else if (tela == TELA_SPOTIFY) {
+            if (teclas.enter) {
+                spotifyPlayback.control(spotifyPlayback.isPlaying()
+                    ? SPOTIFY_PAUSE : SPOTIFY_PLAY, wifiConectado);
+                redesenhar = true;
+            } else if (keyUp || KeyboardControls::up(teclas, 0)) {
+                spotifyPlayback.control(SPOTIFY_PREVIOUS, wifiConectado);
+                redesenhar = true;
+            } else if (keyDown || KeyboardControls::down(teclas, 0)) {
+                spotifyPlayback.control(SPOTIFY_NEXT, wifiConectado);
+                redesenhar = true;
+            } else if (keyR || KeyboardControls::character(teclas, 'r')) {
+                spotifyPlayback.requestRefresh();
+            }
         } else if (tela == TELA_EVENTOS) {
             const uint8_t count = googleCalendar.eventCount();
             if (keyR || KeyboardControls::character(teclas, 'r')) {

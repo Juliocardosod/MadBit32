@@ -8,6 +8,7 @@ enum BuddyAction {
     BUDDY_ACTION_POMODORO,
     BUDDY_ACTION_TASK,
     BUDDY_ACTION_TUNER,
+    BUDDY_ACTION_MUSIC,
     BUDDY_ACTION_COUNT
 };
 
@@ -32,6 +33,11 @@ enum BuddyAchievement {
     BUDDY_ACHIEVEMENT_TUNER_20,
     BUDDY_ACHIEVEMENT_TUNER_50,
     BUDDY_ACHIEVEMENT_TUNER_100,
+    BUDDY_ACHIEVEMENT_MUSIC_1,
+    BUDDY_ACHIEVEMENT_MUSIC_5,
+    BUDDY_ACHIEVEMENT_MUSIC_20,
+    BUDDY_ACHIEVEMENT_MUSIC_50,
+    BUDDY_ACHIEVEMENT_MUSIC_100,
     BUDDY_ACHIEVEMENT_ALL_ACTIONS_1,
     BUDDY_ACHIEVEMENT_ALL_ACTIONS_5,
     BUDDY_ACHIEVEMENT_COUNT
@@ -89,6 +95,16 @@ public:
                  uint32_t achievementMask) {
         restore(level, xp, totalXp, actionCounts);
         achievementMask_ = achievementMask & allAchievementsMask();
+    }
+
+    static uint32_t migrateAchievementMaskWithoutMusic(uint32_t oldMask) {
+        const uint8_t oldActionAchievementCount = 20;
+        const uint32_t oldActionMask =
+            (1UL << oldActionAchievementCount) - 1UL;
+        const uint32_t oldCombinedMask =
+            oldMask & (3UL << oldActionAchievementCount);
+        return (oldMask & oldActionMask) |
+               (oldCombinedMask << MILESTONES_PER_ACTION);
     }
 
     bool award(BuddyAction action, uint32_t now, BuddyReward& reward) {
@@ -205,8 +221,9 @@ public:
             "Mestre do foco", "Tarefa inicial", "Organizador",
             "Lista ativa", "Executor serial", "Mestre checklist",
             "Nota inicial", "Ouvido atento", "Afina na pratica",
-            "Mestre das notas", "Rock afinado", "Versatil",
-            "Multiferramenta"
+            "Mestre das notas", "Rock afinado", "Faixa inicial",
+            "Setlist curto", "Colecionador de faixas", "Discoteca",
+            "Lenda musical", "Versatil", "Multiferramenta"
         };
         const uint8_t index = static_cast<uint8_t>(achievement);
         return index < BUDDY_ACHIEVEMENT_COUNT ? names[index] : "";
@@ -253,6 +270,7 @@ private:
             case BUDDY_ACTION_POMODORO: return 25;
             case BUDDY_ACTION_TASK: return 10;
             case BUDDY_ACTION_TUNER: return 15;
+            case BUDDY_ACTION_MUSIC: return 10;
             default: return 0;
         }
     }
@@ -262,6 +280,7 @@ private:
             case BUDDY_ACTION_POMODORO: return 1000UL;
             case BUDDY_ACTION_TASK: return 15000UL;
             case BUDDY_ACTION_TUNER: return 180000UL;
+            case BUDDY_ACTION_MUSIC: return 180000UL;
             default: return UINT32_MAX;
         }
     }

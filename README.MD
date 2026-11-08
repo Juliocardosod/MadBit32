@@ -21,7 +21,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
 - Em **Menu > Configurações > Sistema**, teste os estilos **Contorno** e **Preenchido**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; contorno é o padrão.
-- Carrossel horizontal com quatro telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje e tarefas. As telas de tarefas e eventos não aparecem mais no menu.
+- Carrossel horizontal com cinco telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje, Spotify e tarefas. As telas de tarefas, eventos e Spotify não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
 - Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
 
@@ -33,7 +33,9 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
 - Oráculo do Rock, lista de tarefas, eventos de hoje e scanner BLE.
 - Teclado BLE HID para usar o Cardputer como teclado Bluetooth.
-- Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas e notas acertadas no afinador.
+- Tela Spotify no carrossel com faixa atual, artista, capa e controles pela Web API. Requer Spotify Premium e um dispositivo ativo no Spotify Connect para controlar a reprodução.
+- Na tela inicial, artista e faixa alternam com frases musicais e eventos da Agenda; a música aparece com maior frequência e tem prioridade sobre o texto dos eventos. Cada nova faixa em reprodução provoca uma reação musical do Buddy.
+- Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com intervalo de três minutos entre recompensas musicais.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
 
 ### Clima
@@ -73,6 +75,9 @@ A integração consulta os eventos de todas as agendas próprias ou inscritas na
 | `R` no Calendário | Atualizar o mês ou o dia exibido |
 | `A` / `R` na tela de tarefas | Adicionar / remover tarefa |
 | `R` na tela de eventos | Atualizar os eventos |
+| `ENTER` na tela Spotify | Play / pause |
+| `;` / `.` na tela Spotify | Faixa anterior / próxima |
+| `R` na tela Spotify | Atualizar a faixa atual |
 | `ESC` ou tecla `` ` `` | Voltar |
 | `S` ou `TAB` | Abrir o status |
 | Botão lateral G0 | Fazer carinho; pressão longa ou toque duplo intensifica a reação |
@@ -116,10 +121,18 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. Esta PR avança para `0.7.1` e adiciona um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação. Esta PR avança para `0.8.0` e adiciona a tela de reprodução Spotify ao carrossel. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 
 - Não inclua tokens, senhas ou chaves reais em commits, issues, logs ou exemplos.
 - O arquivo local `include/GoogleCalendarCredentials.h` está no `.gitignore`; use o arquivo de exemplo como modelo.
 - Credenciais compiladas no firmware fazem parte do binário e não são adequadas para um firmware público. Gere um binário sem credenciais pessoais antes de distribuir o projeto.
+
+## Spotify
+
+1. Crie um aplicativo no Spotify Developer Dashboard e adicione `http://127.0.0.1:8888/callback` como Redirect URI.
+2. Execute `python3 scripts/spotify_auth.py` e informe o Client ID. O navegador abrirá o consentimento Spotify; o script usa OAuth PKCE e grava o refresh token em `include/SpotifyCredentials.h`, que é ignorado pelo Git.
+3. Compile e grave o firmware. Conecte o Cardputer ao Wi-Fi, inicie uma reprodução no Spotify em um dispositivo ativo e abra a tela Spotify pelo carrossel.
+
+O escopo solicitado limita-se a ler o estado atual e controlar a reprodução. O token de atualização dá acesso à conta autorizada: não o compartilhe nem publique o binário compilado com ele. Se não houver credenciais, a tela continua disponível e informa como configurar.
