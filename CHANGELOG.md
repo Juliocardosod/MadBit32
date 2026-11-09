@@ -7,6 +7,8 @@ Este arquivo registra as alterações por versão. Cada PR para `main` deve atua
 ### Adicionado
 
 - Tela Spotify no carrossel e na mensagem da Home, com capa, faixa atual, controles, reações e XP por novas faixas via Web API e OAuth PKCE.
+- Reduzida a recompensa musical para 2 XP, com intervalo de dez minutos entre ganhos.
+- Lista de tarefas ampliada para 20 itens, com rolagem da seleção em cinco linhas visíveis.
 
 ## [0.7.1]
 

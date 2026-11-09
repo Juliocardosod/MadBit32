@@ -38,11 +38,15 @@ int main() {
     assert(!progress.achievementUnlocked(BUDDY_ACHIEVEMENT_ALL_ACTIONS_1));
 
     assert(progress.award(BUDDY_ACTION_MUSIC, 3000, reward));
-    assert(reward.xpGained == 20);
+    assert(reward.xpGained == 12);
     assert(reward.bonusXp == 10);
     assert(progress.actionCount(BUDDY_ACTION_MUSIC) == 1);
     assert(progress.achievementUnlocked(BUDDY_ACHIEVEMENT_MUSIC_1));
     assert(!progress.award(BUDDY_ACTION_MUSIC, 4000, reward));
+    assert(progress.award(BUDDY_ACTION_MUSIC, 603000, reward));
+    assert(reward.xpGained == 2);
+    assert(reward.bonusXp == 0);
+    assert(progress.actionCount(BUDDY_ACTION_MUSIC) == 2);
 
     progress.restore(1, 95);
     assert(progress.totalXp() == 95);

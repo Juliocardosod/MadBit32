@@ -270,7 +270,7 @@ private:
             case BUDDY_ACTION_POMODORO: return 25;
             case BUDDY_ACTION_TASK: return 10;
             case BUDDY_ACTION_TUNER: return 15;
-            case BUDDY_ACTION_MUSIC: return 10;
+            case BUDDY_ACTION_MUSIC: return 2;
             default: return 0;
         }
     }
@@ -280,7 +280,7 @@ private:
             case BUDDY_ACTION_POMODORO: return 1000UL;
             case BUDDY_ACTION_TASK: return 15000UL;
             case BUDDY_ACTION_TUNER: return 180000UL;
-            case BUDDY_ACTION_MUSIC: return 180000UL;
+            case BUDDY_ACTION_MUSIC: return 600000UL;
             default: return UINT32_MAX;
         }
     }

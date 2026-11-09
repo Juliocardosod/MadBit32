@@ -31,11 +31,11 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - A classificação usa histerese: considera silêncio até 1/4 do nível RMS de referência e entra em barulho a partir de 2/4; duas leituras consecutivas confirmam a mudança.
 - Afinador cromático monofônico. Ao usá-lo, o monitor de ruído pausa para liberar o microfone.
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
-- Oráculo do Rock, lista de tarefas, eventos de hoje e scanner BLE.
+- Oráculo do Rock, lista de tarefas com até 20 itens e rolagem, eventos de hoje e scanner BLE.
 - Teclado BLE HID para usar o Cardputer como teclado Bluetooth.
 - Tela Spotify no carrossel com faixa atual, artista, capa e controles pela Web API. Requer Spotify Premium e um dispositivo ativo no Spotify Connect para controlar a reprodução.
 - Na tela inicial, artista e faixa alternam com frases musicais e eventos da Agenda; a música aparece com maior frequência e tem prioridade sobre o texto dos eventos. Cada nova faixa em reprodução provoca uma reação musical do Buddy.
-- Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com intervalo de três minutos entre recompensas musicais.
+- Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com recompensa musical de 2 XP e intervalo de dez minutos.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
 
 ### Clima
@@ -65,7 +65,7 @@ A integração consulta os eventos de todas as agendas próprias ou inscritas na
 | --- | --- |
 | `ENTER` | Abrir menu ou confirmar a opção selecionada |
 | Setas `↑` / `↓` ou `;` / `.` | Navegar em menus e listas |
-| Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → eventos → tarefas; a navegação dá a volta |
+| Setas `←` / `→` ou `,` / `/` | Percorrer o carrossel Buddy → clima → eventos → Spotify → tarefas; a navegação dá a volta |
 | `;` / `.` nas telas de tarefas e eventos | Navegar pela lista |
 | `FN` + `←` / `→` no Calendário | Mudar de mês |
 | `←` / `→` no Calendário | Mudar o dia selecionado |
@@ -73,7 +73,7 @@ A integração consulta os eventos de todas as agendas próprias ou inscritas na
 | `ENTER` no Calendário | Abrir os eventos do dia; em detalhes, voltar ao mês |
 | `;` / `.` nos eventos do Calendário | Rolar a lista de eventos |
 | `R` no Calendário | Atualizar o mês ou o dia exibido |
-| `A` / `R` na tela de tarefas | Adicionar / remover tarefa |
+| `A` / `R` na tela de tarefas | Adicionar / remover tarefa; limite de 20 itens |
 | `R` na tela de eventos | Atualizar os eventos |
 | `ENTER` na tela Spotify | Play / pause |
 | `;` / `.` na tela Spotify | Faixa anterior / próxima |

@@ -1313,7 +1313,7 @@ void renderizarStatusXp() {
     snprintf(afinador, sizeof(afinador), "Afinador +15: %lu",
              static_cast<unsigned long>(
                  progressoBuddy.actionCount(BUDDY_ACTION_TUNER)));
-    snprintf(musica, sizeof(musica), "Musica +10: %lu",
+    snprintf(musica, sizeof(musica), "Musica +2: %lu",
              static_cast<unsigned long>(
                  progressoBuddy.actionCount(BUDDY_ACTION_MUSIC)));
     M5Cardputer.Display.drawString(carinho, 16, 73);
