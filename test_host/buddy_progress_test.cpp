@@ -10,6 +10,7 @@ int main() {
     assert(progress.totalXp() == 0);
     assert(progress.xpRequiredForNextLevel() == 100);
     assert(progress.actionCount(BUDDY_ACTION_AFFECTION) == 0);
+    assert(progress.actionCount(BUDDY_ACTION_MUSIC) == 0);
     assert(progress.unlockedAchievementCount() == 0);
 
     assert(progress.award(BUDDY_ACTION_AFFECTION, 1000, reward));
@@ -35,6 +36,17 @@ int main() {
     assert(progress.totalXp() == 35);
     assert(progress.actionCount(BUDDY_ACTION_TASK) == 1);
     assert(!progress.achievementUnlocked(BUDDY_ACHIEVEMENT_ALL_ACTIONS_1));
+
+    assert(progress.award(BUDDY_ACTION_MUSIC, 3000, reward));
+    assert(reward.xpGained == 12);
+    assert(reward.bonusXp == 10);
+    assert(progress.actionCount(BUDDY_ACTION_MUSIC) == 1);
+    assert(progress.achievementUnlocked(BUDDY_ACHIEVEMENT_MUSIC_1));
+    assert(!progress.award(BUDDY_ACTION_MUSIC, 4000, reward));
+    assert(progress.award(BUDDY_ACTION_MUSIC, 603000, reward));
+    assert(reward.xpGained == 2);
+    assert(reward.bonusXp == 0);
+    assert(progress.actionCount(BUDDY_ACTION_MUSIC) == 2);
 
     progress.restore(1, 95);
     assert(progress.totalXp() == 95);
@@ -78,10 +90,11 @@ int main() {
     assert(allActions.award(BUDDY_ACTION_POMODORO, 1000, reward));
     assert(allActions.award(BUDDY_ACTION_TASK, 1000, reward));
     assert(allActions.award(BUDDY_ACTION_TUNER, 200000, reward));
+    assert(allActions.award(BUDDY_ACTION_MUSIC, 200000, reward));
     assert(reward.bonusXp == 50);
     assert(reward.achievementsUnlocked == 2);
     assert(allActions.achievementUnlocked(BUDDY_ACHIEVEMENT_ALL_ACTIONS_1));
-    assert(allActions.unlockedAchievementCount() == 5);
+    assert(allActions.unlockedAchievementCount() == 6);
 
     BuddyProgress combinedFive;
     for (uint8_t round = 0; round < 5; ++round) {
@@ -94,10 +107,10 @@ int main() {
         }
     }
     assert(combinedFive.achievementUnlocked(BUDDY_ACHIEVEMENT_ALL_ACTIONS_5));
-    assert(combinedFive.unlockedAchievementCount() == 10);
+    assert(combinedFive.unlockedAchievementCount() == 12);
     assert(reward.bonusXp == 120);
 
-    const uint32_t contagens[BUDDY_ACTION_COUNT] = {100, 100, 100, 100};
+    const uint32_t contagens[BUDDY_ACTION_COUNT] = {100, 100, 100, 100, 100};
     progress.restore(3, 14, 375, contagens);
     assert(progress.totalXp() == 375);
     assert(progress.actionCount(BUDDY_ACTION_AFFECTION) == 100);
@@ -110,6 +123,15 @@ int main() {
     progress.restore(3, 14, 375, contagens, persistedMask);
     assert(progress.achievementMask() == persistedMask);
     assert(progress.unlockedAchievementCount() == 1);
+
+    const uint32_t oldMask = (1UL << BUDDY_ACHIEVEMENT_AFFECTION_1) |
+                             (3UL << 20);
+    const uint32_t migratedMask =
+        BuddyProgress::migrateAchievementMaskWithoutMusic(oldMask);
+    assert(migratedMask & (1UL << BUDDY_ACHIEVEMENT_AFFECTION_1));
+    assert(migratedMask & (1UL << BUDDY_ACHIEVEMENT_ALL_ACTIONS_1));
+    assert(migratedMask & (1UL << BUDDY_ACHIEVEMENT_ALL_ACTIONS_5));
+    assert(!(migratedMask & (1UL << BUDDY_ACHIEVEMENT_MUSIC_1)));
 
     progress.restore(1, 100);
     assert(progress.level() == 1);

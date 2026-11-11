@@ -14,6 +14,7 @@
 namespace NativeApps {
 
 enum { FOCUS_MS = 25UL * 60UL * 1000UL, BREAK_MS = 5UL * 60UL * 1000UL };
+enum { MAX_TASKS = 20, VISIBLE_TASKS = 5 };
 
 struct PomodoroState {
     bool onBreak;
@@ -48,8 +49,8 @@ static String tunerCurrentNote;
 static const uint32_t TUNER_SAMPLE_RATE = 16000;
 static const size_t TUNER_SAMPLE_COUNT = 2048;
 static int16_t tunerSamples[TUNER_SAMPLE_COUNT];
-static String taskTitles[5];
-static bool taskDone[5] = {false, false, false, false, false};
+static String taskTitles[MAX_TASKS];
+static bool taskDone[MAX_TASKS] = {};
 static uint8_t taskCount = 0;
 static uint8_t taskSelected = 0;
 static bool taskEditing = false;
@@ -408,7 +409,7 @@ inline void drawNetworkDiagnostic(bool wifiConnected, const String& ssid,
 
 inline void loadTasks(Preferences& prefs) {
     taskCount = 0;
-    for (uint8_t i = 0; i < 5; ++i) {
+    for (uint8_t i = 0; i < MAX_TASKS; ++i) {
         const String titleKey = "todo" + String(i);
         const String doneKey = "todod" + String(i);
         taskTitles[i] = prefs.getString(titleKey.c_str(), "");
@@ -421,7 +422,7 @@ inline void loadTasks(Preferences& prefs) {
 }
 
 inline void saveTasks(Preferences& prefs) {
-    for (uint8_t i = 0; i < 5; ++i) {
+    for (uint8_t i = 0; i < MAX_TASKS; ++i) {
         const String titleKey = "todo" + String(i);
         const String doneKey = "todod" + String(i);
         prefs.putString(titleKey.c_str(), taskTitles[i]);
@@ -448,8 +449,12 @@ inline void drawTasks(const Keys& keys) {
     if (!taskCount) {
         M5Cardputer.Display.drawCenterString("Nenhuma tarefa", 120, 42);
     }
-    for (uint8_t i = 0; i < taskCount && i < 5; ++i) {
-        const int y = 31 + i * 15;
+    const uint8_t first = taskSelected >= VISIBLE_TASKS
+        ? taskSelected - VISIBLE_TASKS + 1 : 0;
+    const uint8_t end = min(taskCount,
+        static_cast<uint8_t>(first + VISIBLE_TASKS));
+    for (uint8_t i = first; i < end; ++i) {
+        const int y = 31 + (i - first) * 15;
         if (i == taskSelected) M5Cardputer.Display.drawRoundRect(9, y - 2, 221, 14, 3, YELLOW);
         M5Cardputer.Display.setTextColor(taskDone[i] ? DARKGREY : WHITE, BLACK);
         String title = (taskDone[i] ? "[x] " : "[ ] ") + taskTitles[i];
@@ -457,6 +462,11 @@ inline void drawTasks(const Keys& keys) {
         M5Cardputer.Display.drawString(title, 15, y);
     }
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    if (taskCount) {
+        M5Cardputer.Display.drawRightString(
+            String(first + 1) + "-" + String(end) + "/" + String(taskCount),
+            226, 22);
+    }
     M5Cardputer.Display.drawCenterString("ENTER feito  A nova  R apagar", 120, 103);
     drawPanelFooter(", / : telas  ; / . : rolar");
     drawPanelPageIndicator(4);
@@ -473,7 +483,7 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
             taskDraft.remove(taskDraft.length() - 1);
         }
         if (keys.enter) {
-            if (taskDraft.length() && taskCount < 5) {
+            if (taskDraft.length() && taskCount < MAX_TASKS) {
                 taskTitles[taskCount] = taskDraft;
                 taskDone[taskCount] = false;
                 taskSelected = taskCount++;
@@ -501,7 +511,7 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
             if (c == 'a' || c == 'A') add = true;
             if (c == 'r' || c == 'R') remove = true;
         }
-        if (add && taskCount < 5) { taskEditing = true; taskDraft = ""; }
+        if (add && taskCount < MAX_TASKS) { taskEditing = true; taskDraft = ""; }
         else if (remove && taskCount) {
             for (uint8_t i = taskSelected; i + 1 < taskCount; ++i) {
                 taskTitles[i] = taskTitles[i + 1]; taskDone[i] = taskDone[i + 1];
