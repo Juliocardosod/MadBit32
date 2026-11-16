@@ -124,7 +124,6 @@ private:
         http.setTimeout(10000);
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
         if (!http.begin(client, url)) {
-            Serial.println("[clima] Nao foi possivel iniciar HTTPS");
             lastError_ = "Falha ao iniciar HTTPS";
             return false;
         }
@@ -137,10 +136,8 @@ private:
             ok = !error;
             if (error) {
                 lastError_ = "Resposta JSON invalida";
-                Serial.printf("[clima] JSON invalido: %s\n", error.c_str());
             }
         } else {
-            Serial.printf("[clima] HTTP GET falhou: %d\n", code);
             lastError_ = String("HTTP ") + String(code) + " " +
                          HTTPClient::errorToString(code);
         }
@@ -165,7 +162,6 @@ private:
         if (!getJson(url, document)) return false;
         JsonArray results = document["results"].as<JsonArray>();
         if (results.isNull() || results.size() == 0) {
-            Serial.println("[clima] Cidade nao encontrada na geocodificacao");
             lastError_ = "Cidade nao encontrada";
             return false;
         }
@@ -198,7 +194,6 @@ private:
                                          temperatureValue.is<unsigned int>();
         const bool codeIsNumber = codeValue.is<int>() || codeValue.is<unsigned int>();
         if (current.isNull() || !temperatureIsNumber || !codeIsNumber) {
-            Serial.println("[clima] Resposta sem condicoes atuais validas");
             lastError_ = "Resposta sem temperatura atual";
             return false;
         }
@@ -212,7 +207,6 @@ private:
                            forecastCount)) {
             forecastCount = 0;
             lastError_ = "Previsao diaria invalida";
-            Serial.println("[clima] Resposta sem previsao diaria valida");
         }
         return true;
     }

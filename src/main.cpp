@@ -6,12 +6,11 @@
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
 #include "personality/BuddyProgress.h"
+#include "BuddyStatsStorage.h"
 #include "personality/BuddyMoodController.h"
 #include "personality/FaceIdlePolicy.h"
 #include "personality/FaceFillMask.h"
 #include "personality/ArpeggioPlayer.h"
-#include "BleKeyboard.h"
-#include "BleKeyboard.h"
 #include "personality/FaceSelector.h"
 #include "personality/PhraseSelector.h"
 #include "personality/StatusLed.h"
@@ -61,9 +60,7 @@ bool rodizioSpotifyHomeAtivo = false;
 uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
 ArpeggioPlayer arpejador;
-BleKeyboard bleKeyboard;
 SpotifyPlayback spotifyPlayback;
-bool bleKeyboardStartFailed = false;
 bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
 bool somInicialTocado = false;
@@ -84,6 +81,7 @@ uint32_t avisoBuddyAte = 0;
 uint32_t duracaoAvisoBuddy = 3500UL;
 bool avisoBuddyPendente = false;
 bool progressoBuddySujo = false;
+bool progressoBuddyPendenteNoSD = true;
 uint32_t ultimaGravacaoProgressoBuddy = 0;
 bool somProgressoPendente = false;
 BuddyArpeggio somProgressoEmFila = ARPEGGIO_XP;
@@ -110,6 +108,7 @@ uint32_t carinhoPressionadoEm = 0;
 uint32_t carinhoAte = 0;
 PhraseGroup grupoAntesCarinho = PHRASES_IRONY;
 Preferences memoriaBuddy;
+BuddyStatsStorage armazenamentoProgressoSD;
 BuddyProgress progressoBuddy;
 BuddyMoodController humorBuddy;
 uint8_t paginaStatusSelecionada = 0;
@@ -191,6 +190,19 @@ void solicitarSomNotificacao(BuddyArpeggio som, bool& pendente,
     if (!solicitarArpejo(som, agora)) pendente = true;
 }
 
+BuddyStatsSnapshot snapshotProgressoBuddy() {
+    BuddyStatsSnapshot snapshot = {};
+    snapshot.level = progressoBuddy.level();
+    snapshot.xp = progressoBuddy.xp();
+    snapshot.totalXp = progressoBuddy.totalXp();
+    snapshot.achievementMask = progressoBuddy.achievementMask();
+    for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
+        snapshot.actionCounts[i] = progressoBuddy.actionCount(
+            static_cast<BuddyAction>(i));
+    }
+    return snapshot;
+}
+
 void persistirProgressoBuddy() {
     memoriaBuddy.putUChar("buddy_level", progressoBuddy.level());
     memoriaBuddy.putUShort("buddy_xp", progressoBuddy.xp());
@@ -203,6 +215,9 @@ void persistirProgressoBuddy() {
     memoriaBuddy.putBool("buddy_stats_v1", true);
     memoriaBuddy.putBool("buddy_stats_v2", true);
     memoriaBuddy.putBool("buddy_stats_v3", true);
+
+    progressoBuddyPendenteNoSD = !armazenamentoProgressoSD.save(
+        snapshotProgressoBuddy());
 }
 
 void concederXp(BuddyAction acao, uint32_t agora) {
@@ -210,6 +225,7 @@ void concederXp(BuddyAction acao, uint32_t agora) {
     if (!progressoBuddy.award(acao, agora, recompensa)) return;
 
     progressoBuddySujo = true;
+    progressoBuddyPendenteNoSD = true;
     if (recompensa.achievementsUnlocked) {
         mostrarAvisoBuddy("MARCO!",
                           String("+") + recompensa.bonusXp + " XP", YELLOW);
@@ -252,6 +268,15 @@ void atualizarAvisoEProgressoBuddy(uint32_t agora) {
         persistirProgressoBuddy();
         progressoBuddySujo = false;
         ultimaGravacaoProgressoBuddy = agora;
+    }
+
+    static uint32_t ultimaTentativaProgressoSD = 0;
+    if (progressoBuddyPendenteNoSD &&
+        (!ultimaTentativaProgressoSD ||
+         agora - ultimaTentativaProgressoSD >= 30000UL)) {
+        ultimaTentativaProgressoSD = agora;
+        progressoBuddyPendenteNoSD = !armazenamentoProgressoSD.save(
+            snapshotProgressoBuddy());
     }
 
     if (stateMachine.getEstado() != TELA_AFINADOR && !audioBloqueadoAposReset) {
@@ -316,8 +341,7 @@ const char* const opcoesMenu[] = {
     "Afinador cromatico",
     "Monitor de ruido",
     "Diagnostico de rede",
-    "Scanner BLE",
-    "Teclado BLE"
+    "QR do repositorio GitHub"
 };
 static_assert(sizeof(opcoesMenu) / sizeof(opcoesMenu[0]) ==
                   StateMachine::NUM_OPCOES_MENU,
@@ -1260,7 +1284,8 @@ void renderizarStatusDiagnostico() {
     M5Cardputer.Display.drawString(internetStatus, 16, 82);
     M5Cardputer.Display.drawString(
         String("Firmware: ") + MADBIT_FIRMWARE_VERSION, 16, 93);
-    snprintf(linha, sizeof(linha), "Foco: %lu  Agenda: %u d",
+    snprintf(linha, sizeof(linha), "SD:%s Foco:%lu Agenda:%ud",
+             armazenamentoProgressoSD.available() ? "OK" : "--",
              static_cast<unsigned long>(pomodorosSalvos),
              static_cast<unsigned int>(diasAgendaSalvos));
     M5Cardputer.Display.drawString(linha, 16, 104);
@@ -1712,7 +1737,9 @@ void renderizarTela() {
             NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
                 rotinaBarulhoAmbiente.ready(),
                 rotinaBarulhoAmbiente.noiseStateKnown(),
-                rotinaBarulhoAmbiente.noiseDetected());
+                rotinaBarulhoAmbiente.noiseDetected(),
+                rotinaBarulhoAmbiente.capturedSamples(),
+                rotinaBarulhoAmbiente.failedSamples());
             break;
         case TELA_REDE: {
             const bool connected = WiFi.status() == WL_CONNECTED;
@@ -1732,13 +1759,8 @@ void renderizarTela() {
         case TELA_TAREFAS:
             NativeApps::drawTasks(M5Cardputer.Keyboard.keysState());
             break;
-        case TELA_BLE:
-            NativeApps::drawBleScanner();
-            break;
-        case TELA_BLE_KEYBOARD:
-            NativeApps::drawBleKeyboard(bleKeyboard.active(),
-                                        bleKeyboard.connected(),
-                                        bleKeyboardStartFailed);
+        case TELA_QR_REPOSITORIO:
+            NativeApps::drawRepositoryQr();
             break;
     }
 }
@@ -1973,7 +1995,6 @@ void atualizarIdadePelaBateria() {
 }
 
 void setup() {
-    Serial.begin(115200);
     auto cfg = M5.config();
     // O fallback padrão do M5Unified para ESP32-S3 é AtomS3Lite; isso
     // configura pinos de áudio errados se a detecção automática falhar.
@@ -1988,14 +2009,24 @@ void setup() {
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
     calendarSettings.begin(GOOGLE_CALENDAR_INTERVAL_MINUTES);
     memoriaBuddy.begin("buddy_mem", false);
+    armazenamentoProgressoSD.begin();
     ultimaFaixaSpotifyPremiada = memoriaBuddy.getString("spotify_track", "");
     NativeApps::loadTasks(memoriaBuddy);
-    const uint8_t nivelBuddySalvo = memoriaBuddy.getUChar("buddy_level", 1);
-    const uint16_t xpBuddySalvo = memoriaBuddy.getUShort("buddy_xp", 0);
+    BuddyStatsSnapshot statsNoSD = {};
+    const bool progressoLidoDoSD = armazenamentoProgressoSD.load(statsNoSD);
+    progressoBuddyPendenteNoSD = !progressoLidoDoSD;
+    const uint8_t nivelBuddySalvo = progressoLidoDoSD
+        ? statsNoSD.level : memoriaBuddy.getUChar("buddy_level", 1);
+    const uint16_t xpBuddySalvo = progressoLidoDoSD
+        ? statsNoSD.xp : memoriaBuddy.getUShort("buddy_xp", 0);
     const bool metricasV1Salvas = memoriaBuddy.getBool("buddy_stats_v1", false);
     const bool metricasV2Salvas = memoriaBuddy.getBool("buddy_stats_v2", false);
     const bool metricasV3Salvas = memoriaBuddy.getBool("buddy_stats_v3", false);
-    if (metricasV1Salvas) {
+    if (progressoLidoDoSD) {
+        progressoBuddy.restore(statsNoSD.level, statsNoSD.xp,
+            statsNoSD.totalXp, statsNoSD.actionCounts,
+            statsNoSD.achievementMask);
+    } else if (metricasV1Salvas) {
         uint32_t contagensAcoes[BUDDY_ACTION_COUNT];
         for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
             contagensAcoes[i] = memoriaBuddy.getUInt(CHAVES_ACOES_XP[i], 0);
@@ -2019,7 +2050,7 @@ void setup() {
     } else {
         progressoBuddy.restore(nivelBuddySalvo, xpBuddySalvo);
     }
-    if (!metricasV3Salvas) {
+    if (!progressoLidoDoSD || !metricasV3Salvas) {
         persistirProgressoBuddy();
     }
     ultimaGravacaoProgressoBuddy = millis();
@@ -2072,29 +2103,6 @@ void loop() {
     M5Cardputer.update();
     atualizarBrilhoAfinador();
     atualizarLedStatus();
-    const Keyboard_Class::KeysState& teclasBle =
-        M5Cardputer.Keyboard.keysState();
-    if (stateMachine.getEstado() == TELA_BLE_KEYBOARD &&
-        bleKeyboard.active()) {
-        const bool toggleKeyboard = teclasBle.fn &&
-            KeyboardControls::character(teclasBle, 'r');
-        const bool leaveKeyboard = KeyboardControls::escape(teclasBle, 0);
-        const bool conectadoAntes = bleKeyboard.connected();
-        if (!toggleKeyboard && !leaveKeyboard) {
-            bleKeyboard.update(teclasBle);
-        }
-        if (conectadoAntes != bleKeyboard.connected()) {
-            NativeApps::drawBleKeyboard(bleKeyboard.active(),
-                                        bleKeyboard.connected(),
-                                        bleKeyboardStartFailed);
-        }
-    } else if (bleKeyboard.active()) {
-        bleKeyboard.stop();
-    }
-    if (NativeApps::updateBleScan() &&
-        stateMachine.getEstado() == TELA_BLE) {
-        NativeApps::drawBleScanner();
-    }
     const uint32_t agoraAudio = millis();
     if (audioBloqueadoAposReset &&
         static_cast<int32_t>(agoraAudio - audioCooldownAte) >= 0) {
@@ -2285,8 +2293,6 @@ void loop() {
             redesenhar = true;
         } else if (KeyboardControls::escape(teclas, 0) || keyEscape) {
             if (tela != TELA_PRINCIPAL) {
-                if (tela == TELA_BLE) NativeApps::stopBleScan();
-                if (tela == TELA_BLE_KEYBOARD) bleKeyboard.stop();
                 if (tela == TELA_AFINADOR) NativeApps::tunerEnd();
                 stateMachine.voltar();
                 humorBuddy.setFocusActive(
@@ -2391,36 +2397,7 @@ void loop() {
                 googleCalendar.refreshAfterReconnect();
                 redesenhar = true;
             }
-        } else if (tela == TELA_BLE) {
-            if (keyR || KeyboardControls::character(teclas, 'r')) {
-                M5Cardputer.Display.fillScreen(BLACK);
-                NativeApps::frame("SCANNER BLE");
-                M5Cardputer.Display.setTextColor(WHITE, BLACK);
-                M5Cardputer.Display.drawCenterString("Buscando por 3 segundos...", 120, 53);
-                NativeApps::scanBle();
-                redesenhar = true;
-            } else if ((keyUp || keyDown) && NativeApps::bleScanComplete &&
-                       !NativeApps::bleScanFailed) {
-                NimBLEScan* scan = NimBLEDevice::getScan();
-                const int count = scan ? scan->getResults().getCount() : 0;
-                if (count) {
-                    if (keyUp) NativeApps::bleSelected = NativeApps::bleSelected
-                        ? NativeApps::bleSelected - 1 : count - 1;
-                    else NativeApps::bleSelected =
-                        (NativeApps::bleSelected + 1) % count;
-                    redesenhar = true;
-                }
-            }
-        } else if (tela == TELA_BLE_KEYBOARD && teclas.fn && keyR) {
-            if (bleKeyboard.active()) {
-                bleKeyboard.stop();
-                bleKeyboardStartFailed = false;
-            } else {
-                bleKeyboardStartFailed = !bleKeyboard.start();
-            }
-            redesenhar = true;
         } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
-            tela != TELA_BLE_KEYBOARD &&
             (teclas.tab || (tela != TELA_MENU &&
                             KeyboardControls::character(teclas, 's')))) {
             paginaStatusSelecionada = 0;
@@ -2580,7 +2557,9 @@ void loop() {
         NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
             rotinaBarulhoAmbiente.ready(),
             rotinaBarulhoAmbiente.noiseStateKnown(),
-            rotinaBarulhoAmbiente.noiseDetected());
+            rotinaBarulhoAmbiente.noiseDetected(),
+            rotinaBarulhoAmbiente.capturedSamples(),
+            rotinaBarulhoAmbiente.failedSamples());
     } else if (stateMachine.getEstado() == TELA_AGENDA &&
                agora - ultimaAtualizacaoAgendaTela >= 1000UL) {
         ultimaAtualizacaoAgendaTela = agora;

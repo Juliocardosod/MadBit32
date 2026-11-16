@@ -12,7 +12,7 @@ public:
     AmbientNoiseRoutine()
                 : micEnabled_(false), samplePending_(false), captureAllowed_(true),
                     consecutiveFailures_(0), failedSamples_(0), restartCount_(0),
-                    lastSampleAt_(0), lastRms_(0),
+                    lastSampleAt_(0), lastRms_(0), capturedSamples_(0),
                     classifier_() {}
 
     void begin() override {
@@ -83,9 +83,6 @@ public:
         if (samplePending_) {
             if (pdmMicCapture().busy()) {
                 if (now - lastSampleAt_ >= SAMPLE_TIMEOUT_MS) {
-                    Serial.printf("[MIC AMB] capture timeout pending=%u\n",
-                                  static_cast<unsigned int>(
-                                      pdmMicCapture().busy()));
                     pdmMicCapture().end();
                     micEnabled_ = false;
                     samplePending_ = false;
@@ -108,8 +105,6 @@ public:
         lastSampleAt_ = now;
         samplePending_ = pdmMicCapture().request(samples_, SAMPLE_COUNT);
         if (!samplePending_) {
-            Serial.printf("[MIC AMB] capture request rejected running=%u pending=%u\n",
-                          pdmMicCapture().running(), pdmMicCapture().busy());
             recordFailure();
             if (consecutiveFailures_ >= MAX_CONSECUTIVE_FAILURES) {
                 pdmMicCapture().end();
@@ -128,6 +123,7 @@ public:
     bool noiseDetected() const { return classifier_.noiseDetected(); }
     uint16_t failedSamples() const { return failedSamples_; }
     uint16_t restartCount() const { return restartCount_; }
+    uint32_t capturedSamples() const { return capturedSamples_; }
 
 private:
     static const uint8_t MAX_CONSECUTIVE_FAILURES = 3;
@@ -147,6 +143,7 @@ private:
     }
 
     RoutineEvent processSamples() {
+        if (capturedSamples_ < UINT32_MAX) ++capturedSamples_;
         int64_t sum = 0;
         for (size_t i = 0; i < SAMPLE_COUNT; ++i) {
             sum += samples_[i];
@@ -183,6 +180,7 @@ private:
     uint16_t restartCount_;
     uint32_t lastSampleAt_;
     uint16_t lastRms_;
+    uint32_t capturedSamples_;
     SoundLevelClassifier classifier_;
 };
 

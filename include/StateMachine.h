@@ -20,8 +20,7 @@ enum EstadoTela {
     TELA_REDE,
     TELA_TAREFAS,
     TELA_SPOTIFY,
-    TELA_BLE,
-    TELA_BLE_KEYBOARD,
+    TELA_QR_REPOSITORIO,
     TELA_CALENDARIO,
     TELA_CONFIG_ROTINAS
 };
@@ -38,7 +37,7 @@ private:
     }
 
 public:
-    enum { NUM_OPCOES_MENU = 10 };
+    enum { NUM_OPCOES_MENU = 9 };
 
     StateMachine()
         : estadoAtual(TELA_PRINCIPAL),
@@ -133,8 +132,7 @@ public:
             case 5: estadoAtual = TELA_AFINADOR; break;
             case 6: estadoAtual = TELA_RUIDO; break;
             case 7: estadoAtual = TELA_REDE; break;
-            case 8: estadoAtual = TELA_BLE; break;
-            case 9: estadoAtual = TELA_BLE_KEYBOARD; break;
+            case 8: estadoAtual = TELA_QR_REPOSITORIO; break;
             default: return false;
         }
         return true;

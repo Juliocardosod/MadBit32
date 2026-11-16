@@ -18,7 +18,6 @@ const char* MENSAGENS_PRESENCA[] = {
 };
 
 const char* MENSAGENS_TRAVESSURA[] = {
-    "Ghost Typer BLE ativado no seu PC!",
     "Falso Alarme: Bateria em colapso!",
     "Metrônomo Speed Metal em 280 BPM!"
 };
