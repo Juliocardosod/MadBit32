@@ -11,6 +11,38 @@ Firmware para o **M5Stack Cardputer V1**, com um buddy de estética DEV/Rock. O 
 
 O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardputer`.
 
+## Início rápido: clonar e compilar
+
+É possível compilar e gravar o firmware sem configurar Google Agenda ou Spotify. Sem os arquivos de credenciais opcionais, o restante do firmware funciona; a integração correspondente mostra que falta configuração.
+
+1. Instale o [Git](https://git-scm.com/), o [Python 3](https://www.python.org/downloads/) e o [PlatformIO Core](https://platformio.org/install/cli), ou use o VS Code com a extensão PlatformIO IDE.
+2. Clone o repositório e entre na pasta:
+
+   ```bash
+   git clone https://github.com/Juliocardosod/MadBit32.git
+   cd MadBit32
+   ```
+
+3. Compile para o Cardputer V1:
+
+   ```bash
+   pio run -e esp32s3
+   ```
+
+   O arquivo gerado fica em `.pio/build/esp32s3/firmware.bin`.
+
+4. Para gravar, conecte o Cardputer por USB e execute:
+
+   ```bash
+   pio run -e esp32s3 --target upload
+   ```
+
+   A primeira gravação pode exigir que o Cardputer entre manualmente no modo de download. Depois, o PlatformIO tenta reiniciá-lo automaticamente para os uploads.
+
+5. Para configurar Wi-Fi no dispositivo, abra **Menu > Configurações > Rede**. Agenda e Spotify são integrações opcionais e têm configuração própria abaixo.
+
+O projeto usa o alvo PlatformIO `esp32s3`, placa `m5stack-cardputer`, framework Arduino e as dependências declaradas em `platformio.ini`; o PlatformIO as baixa durante a primeira compilação. Os logs de depuração estão desativados, então o monitor serial pode permanecer sem texto.
+
 ## Funcionalidades
 
 ### Buddy e painel
@@ -48,16 +80,60 @@ Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e d
 
 ### Google Agenda
 
-A integração consulta os eventos de todas as agendas próprias ou inscritas na conta Google que autorizou o Apps Script, incluindo agendas compartilhadas, por meio de um Web App. O Cardputer não recebe a senha da conta Google. Uma agenda compartilhada precisa estar adicionada à conta usada pelo script. Configure o serviço assim:
+Cada instalação deve usar seu próprio projeto Apps Script, sua chave e seu arquivo local de credenciais. O firmware consulta eventos por um Web App executado na conta Google do proprietário do script; ele não recebe a senha da conta. O endpoint do projeto consulta agendas próprias e agendas às quais essa conta tenha acesso, inclusive agendas compartilhadas. Uma agenda compartilhada precisa estar adicionada à conta que autorizou o script. Veja também os guias oficiais do Google para [Web Apps](https://developers.google.com/apps-script/guides/web) e [propriedades do script](https://developers.google.com/apps-script/guides/properties).
 
-1. Crie um projeto em [script.google.com](https://script.google.com/) e copie `google_calendar/Code.gs` para o editor. A versão atual mantém a consulta diária v3 para os avisos e inclui os modos v4 de resumo mensal e eventos por data usados pelo aplicativo Calendário.
-2. Em **Project Settings > Script properties**, crie `CALENDAR_DEVICE_KEY` com uma chave longa e aleatória. Guarde-a como segredo.
-3. Execute `authorizeCalendar` e conceda a permissão de leitura das agendas. A função retorna quantas agendas a conta pode acessar.
-4. Em **Deploy > New deployment > Web app**, escolha **Execute as me** e **Who has access: Anyone**. Implante e copie a URL terminada em `/exec`.
-5. Copie `include/GoogleCalendarCredentials.example.h` para `include/GoogleCalendarCredentials.h`. Preencha `GOOGLE_CALENDAR_ENDPOINT` com a URL `/exec` e `GOOGLE_CALENDAR_KEY` com a mesma chave definida no passo 2.
-6. Atualize a implantação do Web App. No Cardputer, use **Menu > Configurações > Rotinas > Avisos da Agenda** para ativar ou desativar sincronização e avisos de eventos. O intervalo de consulta, entre 1 e 60 minutos, continua em **Configurações > Aplicativos > Google Agenda**. Os eventos de hoje aparecem no carrossel lateral enquanto a rotina está ativa. O aplicativo Calendário faz consultas sob demanda enquanto está aberto, mesmo que a rotina esteja desativada: busca o resumo ao abrir ou mudar de mês e os detalhes ao abrir um dia. Os três modos usam as mesmas agendas e ordenam os eventos por horário. Esses dados não substituem a lista diária usada pelos avisos.
+1. Abra [script.google.com](https://script.google.com/), crie um projeto e substitua o conteúdo de `Code.gs` pelo arquivo [`google_calendar/Code.gs`](google_calendar/Code.gs) deste repositório. Salve o projeto. Ele oferece a consulta diária v3 para os avisos e as consultas v4 de resumo mensal e eventos por data para o aplicativo Calendário.
+2. Em **Project Settings > Script properties**, adicione a propriedade `CALENDAR_DEVICE_KEY` com uma chave longa e aleatória. Guarde essa chave: será usada também no Cardputer.
+3. No editor, selecione `authorizeCalendar` e clique em **Run**. Na primeira execução, aceite a solicitação de acesso às agendas. A função informa quantas agendas a conta consegue acessar.
+4. Selecione **Deploy > New deployment > Web app**. Configure **Execute as** como sua conta (**Me**) e **Who has access** como **Anyone**; esse acesso público é necessário para o dispositivo chamar o endpoint sem login Google. Clique em **Deploy**, autorize a implantação se solicitado e copie a URL terminada em `/exec`.
+5. Na pasta do repositório, crie o arquivo local a partir do modelo:
 
-`GoogleCalendarCredentials.h` é um arquivo local ignorado pelo Git e é compilado junto com o firmware. Sem ele, o restante do firmware pode funcionar, mas a agenda não terá credenciais. **Não publique esse arquivo nem um binário compilado com sua chave pessoal:** os valores incluídos em um firmware podem ser extraídos dele. A chave protege o endpoint; trate-a como senha e regenere-a se for exposta. A integração não depende de cartão SD.
+   ```bash
+   cp include/GoogleCalendarCredentials.example.h include/GoogleCalendarCredentials.h
+   ```
+
+   No Windows PowerShell, use `Copy-Item include/GoogleCalendarCredentials.example.h include/GoogleCalendarCredentials.h`. Edite o novo arquivo: coloque a URL `/exec` em `GOOGLE_CALENDAR_ENDPOINT` e a mesma chave do passo 2 em `GOOGLE_CALENDAR_KEY`. Não coloque aspas extras dentro dos valores.
+
+6. Compile e grave o firmware seguindo o início rápido. No Cardputer, conecte-o ao Wi-Fi em **Menu > Configurações > Rede**. Ative ou desative avisos em **Menu > Configurações > Rotinas > Avisos da Agenda** e ajuste o intervalo de 1 a 60 minutos em **Menu > Configurações > Aplicativos > Google Agenda**. Os eventos do dia aparecem no carrossel enquanto os avisos estão ativos. O aplicativo **Calendário** consulta mês e dia sob demanda, mesmo com os avisos desativados.
+
+Se você alterar `Code.gs`, atualize a implantação existente em **Deploy > Manage deployments > Edit** e selecione uma nova versão antes de clicar em **Deploy**. Salvar o código no editor, sozinho, não atualiza a versão publicada do Web App.
+
+`GoogleCalendarCredentials.h` é ignorado pelo Git e incluído no firmware. **Não publique esse arquivo nem distribua um binário compilado com sua chave:** os valores embutidos podem ser extraídos do firmware. O endpoint é acessível pela internet e a chave atua como segredo de acesso; regenere-a se for exposta. A integração não depende do cartão SD.
+
+#### Diagnóstico da Agenda
+
+- **Falta arquivo credencial Agenda:** confirme que criou `include/GoogleCalendarCredentials.h` com o nome exato e recompilou.
+- **Apps Script: unauthorized:** a chave no cabeçalho não corresponde a `CALENDAR_DEVICE_KEY` nas propriedades do projeto, ou a propriedade está ausente.
+- **Atualize e reimplante Code.gs:** atualize o deployment para uma nova versão e confirme que o firmware usa a URL terminada em `/exec`.
+- **Agenda sincronizada, mas sem eventos:** confirme que os eventos estão nas agendas acessíveis à conta Google usada pelo script e que o Cardputer tem Wi-Fi e horário sincronizado.
+
+### Spotify
+
+Cada pessoa deve criar seu próprio app Spotify e autorizar sua própria conta. Não use nem compartilhe o Client ID/refresh token de outra pessoa. O firmware usa OAuth PKCE, sem Client Secret. Consulte os guias oficiais de [PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Redirect URI](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri), [permissões (scopes)](https://developer.spotify.com/documentation/web-api/concepts/scopes) e [modo de desenvolvimento e limites](https://developer.spotify.com/documentation/web-api/concepts/quota-modes).
+
+1. Entre no [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/) com a conta que usará no dispositivo e crie um app.
+2. Abra as configurações do app e adicione exatamente este Redirect URI: `http://127.0.0.1:8888/callback`. O endereço deve ser IPv4 explícito (`127.0.0.1`), não `localhost`, e precisa corresponder ao URI usado pelo script.
+3. Copie o **Client ID** do app. No computador com navegador, execute o autorizador na raiz do repositório:
+
+   ```bash
+   python3 scripts/spotify_auth.py
+   ```
+
+   No Windows, também pode usar `py -3 scripts/spotify_auth.py`. O script usa apenas a biblioteca padrão do Python: ele abre o navegador para pedir os escopos `user-read-playback-state` e `user-modify-playback-state`, recebe o retorno local na porta `8888` e grava `include/SpotifyCredentials.h` com o Client ID e o refresh token. Informe o Client ID quando solicitado. Mantenha o script rodando até o navegador confirmar a autorização. Se a porta `8888` já estiver ocupada, encerre o programa que a utiliza e tente novamente.
+
+4. Compile e grave o firmware. Conecte o Cardputer ao Wi-Fi, comece a tocar uma faixa em algum dispositivo Spotify Connect ativo e navegue com `←`/`→` até a tela Spotify. Use `ENTER` para play/pause, `;`/`.` para faixa anterior/próxima e `R` para atualizar.
+
+Apps recém-criados ficam em modo de desenvolvimento: atualmente o proprietário precisa ter Spotify Premium e pode autorizar até cinco usuários; outras contas precisam ser adicionadas na lista de usuários do app no Dashboard. Os controles de reprodução também exigem Premium e um dispositivo Spotify Connect ativo. Esses limites são definidos pelo Spotify e podem mudar. Cada colaborador que quiser testar deve criar seu próprio app ou ser autorizado pelo proprietário, sem compartilhar refresh tokens.
+
+`include/SpotifyCredentials.h` é criado pelo script e ignorado pelo Git. O refresh token permite acessar a conta autorizada; nunca publique esse arquivo nem distribua firmware compilado com credenciais pessoais. Para compilar sem configurar Spotify, não crie esse arquivo: a tela mostrará **Configure o Spotify**.
+
+#### Diagnóstico do Spotify
+
+- **Configure o Spotify / Configure SpotifyCredentials.h:** execute `scripts/spotify_auth.py` e confirme que o arquivo gerado está em `include/SpotifyCredentials.h` antes de recompilar.
+- **Erro ao redirecionar ou aguardar autorização:** confira se o Redirect URI cadastrado é exatamente `http://127.0.0.1:8888/callback`, se o navegador está no mesmo computador que executa o script e se a porta `8888` está livre.
+- **Spotify HTTP 403 / Spotify Premium necessário:** confira Premium, autorização da conta e, em modo de desenvolvimento, a lista de usuários autorizados do app.
+- **Spotify HTTP 404 / Abra o Spotify em um dispositivo:** inicie uma reprodução em um dispositivo Spotify Connect ativo e atualize a tela.
+- **Nada tocando:** o app está autorizado, mas não há faixa ativa para exibir.
 
 ## Controles
 
@@ -85,17 +161,9 @@ A integração consulta os eventos de todas as agendas próprias ou inscritas na
 
 As teclas de pontuação indicadas correspondem às teclas que exibem as setas na camada Fn do teclado do Cardputer.
 
-## Compilar e gravar
+## Detalhes de compilação e USB
 
-Instale o VS Code com a extensão PlatformIO ou a CLI do PlatformIO. Na raiz do repositório:
-
-```bash
-pio run -e esp32s3
-pio run -e esp32s3 --target upload
-pio device monitor -b 115200
-```
-
-O perfil usa o modo de hardware USB Serial/JTAG (`ARDUINO_USB_MODE=1`) e mantém o USB CDC ativo desde a inicialização (`ARDUINO_USB_CDC_ON_BOOT=1`); os logs de depuração do firmware estão desativados. O upload usa os resets `usb-reset` e `watchdog-reset` para entrar e sair do bootloader sem pressionar G0. A primeira gravação com este modo pode exigir entrada manual no modo de download para substituir o firmware anterior; depois, os uploads reiniciam o ESP32-S3 automaticamente antes e depois da gravação. O firmware não alterna para armazenamento em massa USB nem reinicia ao sair de uma tela de armazenamento. A compilação pode ser feita sem `GoogleCalendarCredentials.h`; nesse caso, a integração com a agenda fica sem configuração. Para instruções específicas de hardware e áudio, veja os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
+O perfil usa o modo de hardware USB Serial/JTAG (`ARDUINO_USB_MODE=1`) e mantém o USB CDC ativo desde a inicialização (`ARDUINO_USB_CDC_ON_BOOT=1`), mas os logs de depuração estão desligados. O upload usa os resets `usb-reset` e `watchdog-reset` para entrar e sair do bootloader sem pressionar G0. A primeira gravação com esse modo pode exigir entrada manual no modo de download para substituir o firmware anterior; depois, o PlatformIO tenta reiniciar o ESP32-S3 antes e depois da gravação. O firmware não alterna para armazenamento USB em massa. Para notas de hardware e áudio, consulte os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
 
 ## Estrutura do projeto
 
@@ -117,7 +185,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 - Correção ou documentação: incremento `patch` (por exemplo, `0.1.0` → `0.1.1`).
 - Funcionalidade compatível: incremento `minor` (por exemplo, `0.1.0` → `0.2.0`).
-- Mudança incompatível: incremento `major` (antes de `1.0.0`, mudanças incompatíveis permanecem na série `0.x`).
+- Mudança incompatível: incremento `major` (por exemplo, `1.0.0` → `2.0.0`).
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
@@ -128,11 +196,3 @@ A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do 
 - Não inclua tokens, senhas ou chaves reais em commits, issues, logs ou exemplos.
 - O arquivo local `include/GoogleCalendarCredentials.h` está no `.gitignore`; use o arquivo de exemplo como modelo.
 - Credenciais compiladas no firmware fazem parte do binário e não são adequadas para um firmware público. Gere um binário sem credenciais pessoais antes de distribuir o projeto.
-
-## Spotify
-
-1. Crie um aplicativo no Spotify Developer Dashboard e adicione `http://127.0.0.1:8888/callback` como Redirect URI.
-2. Execute `python3 scripts/spotify_auth.py` e informe o Client ID. O navegador abrirá o consentimento Spotify; o script usa OAuth PKCE e grava o refresh token em `include/SpotifyCredentials.h`, que é ignorado pelo Git.
-3. Compile e grave o firmware. Conecte o Cardputer ao Wi-Fi, inicie uma reprodução no Spotify em um dispositivo ativo e abra a tela Spotify pelo carrossel.
-
-O escopo solicitado limita-se a ler o estado atual e controlar a reprodução. O token de atualização dá acesso à conta autorizada: não o compartilhe nem publique o binário compilado com ele. Se não houver credenciais, a tela continua disponível e informa como configurar.
