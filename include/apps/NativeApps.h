@@ -4,9 +4,7 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include <Preferences.h>
-#include <NimBLEDevice.h>
 #include <math.h>
-#include <atomic>
 #include "PdmMicCapture.h"
 #include "PitchDetector.h"
 #include "routines/SoundLevelClassifier.h"
@@ -33,7 +31,6 @@ static uint8_t oracleLast = 255;
 static bool tunerReady = false;
 static bool tunerSamplePending = false;
 static uint32_t tunerSampleAt = 0;
-static uint32_t tunerLastDebugAt = 0;
 static float tunerFrequency = 0.0f;
 static int tunerLastCents = 0;
 static uint32_t tunerSuccessCount = 0;
@@ -55,21 +52,6 @@ static uint8_t taskCount = 0;
 static uint8_t taskSelected = 0;
 static bool taskEditing = false;
 static String taskDraft;
-static bool bleScanComplete = false;
-static bool bleScanRunning = false;
-static bool bleScanFailed = false;
-static std::atomic<bool> bleCompletionNotified(false);
-static uint8_t bleSelected = 0;
-
-class BleScanCallbacks : public NimBLEScanCallbacks {
-public:
-    void onScanEnd(const NimBLEScanResults&, int) override {
-        bleCompletionNotified.store(true, std::memory_order_release);
-    }
-};
-
-static BleScanCallbacks bleScanCallbacks;
-
 static const char* const oracleAnswers[] = {
     "Sim. Mas confira o amplificador.",
     "Nao. Nem o Ozzy faria isso hoje.",
@@ -221,7 +203,6 @@ inline void tunerBegin() {
     tunerStableInTuneCount = 0;
     tunerSuccessAnnounced = false;
     tunerCurrentNote = "";
-    if (!tunerReady) Serial.println("[MIC TUNER] PDM initialization failed");
     frame("AFINADOR");
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
@@ -315,23 +296,11 @@ inline void processTunerSamples(uint32_t now) {
 
 inline void tunerUpdate(uint32_t now) {
     if (!tunerReady) return;
-    if (!pdmMicCapture().running()) {
-        if (now - tunerLastDebugAt >= 2000UL) {
-            tunerLastDebugAt = now;
-            Serial.println("[MIC TUNER] capture task not running");
-        }
-        return;
-    }
+    if (!pdmMicCapture().running()) return;
     if (tunerSamplePending) {
         if (pdmMicCapture().busy()) return;
         tunerSamplePending = false;
-        if (!pdmMicCapture().takeResult()) {
-            if (now - tunerLastDebugAt >= 2000UL) {
-                tunerLastDebugAt = now;
-                Serial.println("[MIC TUNER] I2S capture failed");
-            }
-            return;
-        }
+        if (!pdmMicCapture().takeResult()) return;
         processTunerSamples(now);
         return;
     }
@@ -339,19 +308,21 @@ inline void tunerUpdate(uint32_t now) {
     tunerSampleAt = now;
     tunerSamplePending = pdmMicCapture().request(
         tunerSamples, TUNER_SAMPLE_COUNT);
-    if (!tunerSamplePending && now - tunerLastDebugAt >= 2000UL) {
-        tunerLastDebugAt = now;
-        Serial.println("[MIC TUNER] record request rejected");
-    }
 }
 
 inline void drawNoiseMonitor(uint16_t rms, bool micReady,
-                             bool noiseStateKnown, bool noiseDetected) {
+                             bool noiseStateKnown, bool noiseDetected,
+                             uint32_t capturedSamples,
+                             uint16_t failedSamples) {
     frame("MONITOR DE RUIDO");
     if (!micReady) {
         M5Cardputer.Display.setTextColor(YELLOW, BLACK);
         M5Cardputer.Display.drawCenterString("Microfone indisponivel", 120, 52);
-        footer("Tentando reconectar  `: voltar");
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawCenterString(
+            "Amostras " + String(capturedSamples) +
+                "  falhas " + String(failedSamples), 120, 75);
+        footer("Reconectando  `: voltar");
         return;
     }
     const uint8_t level = static_cast<uint8_t>(min(100UL,
@@ -365,13 +336,17 @@ inline void drawNoiseMonitor(uint16_t rms, bool micReady,
     M5Cardputer.Display.drawCenterString(label, 120, 33);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     M5Cardputer.Display.drawCenterString(
-        "Nivel relativo: " + String(level) + "%", 120, 49);
+        "RMS " + String(rms) + "   nivel " + String(level) + "%", 120, 49);
     M5Cardputer.Display.drawRect(25, 69, 190, 14, DARKGREY);
     M5Cardputer.Display.fillRect(27, 71, (186 * level) / 100, 10, color);
     for (uint8_t segmento = 1; segmento < 4; ++segmento) {
         const int x = 27 + (186 * segmento) / 4;
         M5Cardputer.Display.drawFastVLine(x, 71, 10, BLACK);
     }
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        "Amostras " + String(capturedSamples) +
+            "  falhas " + String(failedSamples), 120, 94);
     footer("Microfone ao vivo  `: voltar");
 }
 
@@ -524,99 +499,13 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
     return false;
 }
 
-inline bool scanBle() {
-    if (bleScanRunning) return false;
-    if (!NimBLEDevice::isInitialized() && !NimBLEDevice::init("")) {
-        Serial.println("[BLE SCAN] NimBLE init failed");
-        return false;
-    }
-    NimBLEScan* scan = NimBLEDevice::getScan();
-    if (!scan) {
-        Serial.println("[BLE SCAN] scan object unavailable");
-        return false;
-    }
-    scan->setActiveScan(false);
-    scan->setInterval(100);
-    scan->setWindow(40);
-    scan->setMaxResults(8);
-    scan->setScanCallbacks(&bleScanCallbacks, false);
-    bleScanComplete = false;
-    bleScanFailed = false;
-    bleCompletionNotified.store(false, std::memory_order_release);
-    bleScanRunning = scan->start(3, false);
-    bleScanFailed = !bleScanRunning;
-    bleScanComplete = !bleScanRunning;
-    bleSelected = 0;
-    return bleScanRunning;
-}
-
-inline bool updateBleScan() {
-    if (!bleScanRunning ||
-        !bleCompletionNotified.load(std::memory_order_acquire)) {
-        return false;
-    }
-    bleScanRunning = false;
-    bleScanComplete = true;
-    bleSelected = 0;
-    return true;
-}
-
-inline void stopBleScan() {
-    if (!bleScanRunning) return;
-    NimBLEScan* scan = NimBLEDevice::getScan();
-    if (scan) scan->stop();
-    bleScanRunning = false;
-    bleScanComplete = false;
-    bleCompletionNotified.store(false, std::memory_order_release);
-}
-
-inline void drawBleScanner() {
-    frame("SCANNER BLE");
+inline void drawRepositoryQr() {
+    frame("REPOSITORIO GITHUB");
+    M5Cardputer.Display.qrcode(
+        "https://github.com/Juliocardosod/MadBit32", 73, 23, 94, 3, true);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    if (!bleScanComplete) {
-        M5Cardputer.Display.drawCenterString(
-            bleScanRunning ? "Buscando dispositivos..." : "Pressione R para buscar",
-            120, 48);
-    } else if (bleScanFailed) {
-        M5Cardputer.Display.drawCenterString("Falha ao iniciar busca BLE", 120, 48);
-    } else {
-        NimBLEScan* scan = NimBLEDevice::getScan();
-        NimBLEScanResults results = scan ? scan->getResults() : NimBLEScanResults();
-        const int count = results.getCount();
-        if (!count) {
-        M5Cardputer.Display.drawCenterString("Nenhum dispositivo", 120, 48);
-        } else {
-            if (bleSelected >= count) bleSelected = count - 1;
-            uint8_t first = bleSelected > 4 ? bleSelected - 4 : 0;
-            for (uint8_t row = 0; row < 5 && first + row < count; ++row) {
-            const NimBLEAdvertisedDevice* dev = results.getDevice(first + row);
-            if (!dev) continue;
-            String name = dev->getName().c_str();
-            if (!name.length()) name = dev->getAddress().toString().c_str();
-            if (name.length() > 23) name = name.substring(0, 20) + "...";
-            char line[40];
-            snprintf(line, sizeof(line), "%s%s  %d dBm",
-                     first + row == bleSelected ? "> " : "  ", name.c_str(), dev->getRSSI());
-            M5Cardputer.Display.setTextColor(first + row == bleSelected ? CYAN : WHITE, BLACK);
-            M5Cardputer.Display.drawString(line, 12, 29 + row * 15);
-            }
-        }
-    }
-    footer("R: buscar  ;/.: mover  `: voltar");
-}
-
-inline void drawBleKeyboard(bool active, bool connected, bool startFailed) {
-    frame("TECLADO BLE");
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        connected ? "Conectado ao host" : active ? "Aguardando pareamento" :
-        startFailed ? "Falha ao iniciar BLE" : "Desconectado",
-        120, 43);
-    M5Cardputer.Display.setTextColor(CYAN, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        active ? "Teclas fisicas enviadas ao vivo" : "Pareie como MadBit32 Teclado",
-        120, 68);
-    footer("FN+R: iniciar/parar  `: sair");
+    M5Cardputer.Display.drawCenterString("github.com/Juliocardosod/MadBit32",
+                                         120, 120);
 }
 
 }  // namespace NativeApps

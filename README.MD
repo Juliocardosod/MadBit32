@@ -31,11 +31,11 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
 - A classificação usa histerese: considera silêncio até 1/4 do nível RMS de referência e entra em barulho a partir de 2/4; duas leituras consecutivas confirmam a mudança.
 - Afinador cromático monofônico. Ao usá-lo, o monitor de ruído pausa para liberar o microfone.
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
-- Oráculo do Rock, lista de tarefas com até 20 itens e rolagem, eventos de hoje e scanner BLE.
-- Teclado BLE HID para usar o Cardputer como teclado Bluetooth.
+- Oráculo do Rock, lista de tarefas com até 20 itens e rolagem, eventos de hoje e QR code do repositório GitHub.
 - Tela Spotify no carrossel com faixa atual, artista, capa e controles pela Web API. Requer Spotify Premium e um dispositivo ativo no Spotify Connect para controlar a reprodução.
 - Na tela inicial, artista e faixa alternam com frases musicais e eventos da Agenda; a música aparece com maior frequência e tem prioridade sobre o texto dos eventos. Cada nova faixa em reprodução provoca uma reação musical do Buddy.
 - Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com recompensa musical de 2 XP e intervalo de dez minutos.
+- XP, nível, contagens por ação e conquistas são gravados no cartão microSD em `/MadBit32/buddy_stats.json`; a NVS interna continua como cópia de compatibilidade. Insira um cartão microSD para manter o progresso quando a memória interna for apagada.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
 
 ### Clima
@@ -95,14 +95,14 @@ pio run -e esp32s3 --target upload
 pio device monitor -b 115200
 ```
 
-O perfil usa o modo de hardware USB Serial/JTAG (`ARDUINO_USB_MODE=1`) e mantém o USB CDC ativo desde a inicialização (`ARDUINO_USB_CDC_ON_BOOT=1`) para monitor serial durante o uso normal. O upload usa os resets `usb-reset` e `watchdog-reset` para entrar e sair do bootloader sem pressionar G0. A primeira gravação com este modo pode exigir entrada manual no modo de download para substituir o firmware anterior; depois, os uploads reiniciam o ESP32-S3 automaticamente antes e depois da gravação. O firmware não alterna para armazenamento em massa USB nem reinicia ao sair de uma tela de armazenamento. A compilação pode ser feita sem `GoogleCalendarCredentials.h`; nesse caso, a integração com a agenda fica sem configuração. Para instruções específicas de hardware e áudio, veja os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
+O perfil usa o modo de hardware USB Serial/JTAG (`ARDUINO_USB_MODE=1`) e mantém o USB CDC ativo desde a inicialização (`ARDUINO_USB_CDC_ON_BOOT=1`); os logs de depuração do firmware estão desativados. O upload usa os resets `usb-reset` e `watchdog-reset` para entrar e sair do bootloader sem pressionar G0. A primeira gravação com este modo pode exigir entrada manual no modo de download para substituir o firmware anterior; depois, os uploads reiniciam o ESP32-S3 automaticamente antes e depois da gravação. O firmware não alterna para armazenamento em massa USB nem reinicia ao sair de uma tela de armazenamento. A compilação pode ser feita sem `GoogleCalendarCredentials.h`; nesse caso, a integração com a agenda fica sem configuração. Para instruções específicas de hardware e áudio, veja os comentários em `src/main.cpp`, `include/PdmMicCapture.h` e `include/personality/ArpeggioPlayer.h`.
 
 ## Estrutura do projeto
 
 ```text
 google_calendar/   Web App do Google Apps Script
 include/           Configurações, tela, teclado, microfone, áudio e rotinas
-include/apps/      Aplicativos nativos, incluindo afinador, tarefas e BLE
+include/apps/      Aplicativos nativos, incluindo afinador, tarefas e QR code
 include/personality/ Rostos, frases, progresso, bateria e sons do Buddy
 include/routines/  Rotina de ruído e classificação do microfone
 scripts/           Integração da versão VERSION ao build do PlatformIO
@@ -121,7 +121,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação. Esta PR avança para `0.8.0` e adiciona a tela de reprodução Spotify ao carrossel. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação; `0.8.0` adicionou a tela Spotify ao carrossel; `0.9.0` adiciona QR code do repositório, persistência de progresso no microSD e otimizações de tamanho, além de remover as funções BLE não utilizadas. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 

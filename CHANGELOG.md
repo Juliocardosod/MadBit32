@@ -2,6 +2,23 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [0.9.0]
+
+### Adicionado
+
+- Opção no menu para exibir o QR code do repositório GitHub.
+- Persistência de XP, nível, estatísticas e conquistas em `/MadBit32/buddy_stats.json` no microSD, com cópia de compatibilidade na NVS.
+- Contadores de amostras capturadas e falhas visíveis no monitor de ruído.
+
+### Alterado
+
+- Desativados logs de depuração e aplicadas opções de otimização de tamanho ao firmware.
+- Documentados no README o QR code, a persistência no cartão e a remoção dos recursos BLE.
+
+### Removido
+
+- Scanner BLE e teclado HID Bluetooth, incluindo a dependência NimBLE.
+
 ## [0.8.0]
 
 ### Adicionado

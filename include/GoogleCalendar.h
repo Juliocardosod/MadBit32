@@ -187,7 +187,6 @@ private:
         // Apps Script responda com erro de configuração ou autorização.
         recordInternetCheck(status > 0);
         if (status != HTTP_CODE_OK) {
-            Serial.printf("[agenda] HTTP %d\n", status);
             lastError_ = String("HTTP ") + String(status) + " " +
                          HTTPClient::errorToString(status);
             http.end();
@@ -200,18 +199,15 @@ private:
         const DeserializationError error = deserializeJson(document, payload);
         if (error) {
             lastError_ = "Resposta JSON invalida";
-            Serial.println("[agenda] JSON invalido");
             return false;
         }
         if (!(document["ok"] | false)) {
             lastError_ = String("Apps Script: ") +
                          String(document["error"] | "resposta recusada");
-            Serial.printf("[agenda] %s\n", lastError_.c_str());
             return false;
         }
         if ((document["version"] | 0) != 3) {
             lastError_ = "Atualize e reimplante Code.gs";
-            Serial.println("[agenda] Implantacao antiga: API v3 necessaria");
             return false;
         }
 
