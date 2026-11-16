@@ -2,7 +2,7 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
-## [0.9.0]
+## [1.0.0]
 
 ### Adicionado
 
