@@ -5,3 +5,4 @@
 .vscode/ipch
 include/GoogleCalendarCredentials.h
 include/SpotifyCredentials.h
+GitHubCredentials.local.h
