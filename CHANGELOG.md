@@ -2,6 +2,24 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [1.1.1]
+
+### Corrigido
+
+- Reduzido o uso de memória ao analisar a resposta de reprodução do Spotify, filtrando os campos necessários para exibir faixa e capa.
+- Logs seriais da capa do Spotify agora mostram somente falhas.
+- Face preenchida do Buddy passa a ser o padrão quando não há preferência salva.
+
+## [1.1.0]
+
+### Melhorado
+
+- Sincronizações de Spotify, clima, Agenda e Calendário passam a rodar em uma tarefa de rede em segundo plano, mantendo a leitura do teclado e a renderização responsivas.
+- Comandos do Spotify são enfileirados durante uma sincronização em andamento.
+- Renovação do Spotify informa quando a autorização precisa ser refeita e persiste refresh tokens substitutos no NVS.
+- Resposta de reprodução do Spotify é analisada diretamente do fluxo HTTPS, com diagnóstico do erro de JSON.
+- Busca de redes Wi-Fi usa varredura assíncrona.
+
 ## [1.0.0]
 
 ### Adicionado

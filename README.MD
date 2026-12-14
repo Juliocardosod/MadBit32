@@ -47,12 +47,12 @@ O projeto usa o alvo PlatformIO `esp32s3`, placa `m5stack-cardputer`, framework 
 
 ### Buddy e painel
 
-- Rostos verdes em estilo de contorno; as expressões irônicas originais são o padrão.
+- Buddy verde com a face preenchida por padrão; as expressões irônicas originais são o padrão.
 - Reações a carinho, interação, bateria, horário, clima, conectividade, agenda, ruído e aplicativos.
 - Controles de rotinas em **Menu > Configurações > Rotinas** para ativar/desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria. As preferências ficam salvas no dispositivo.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
-- Em **Menu > Configurações > Sistema**, teste os estilos **Contorno** e **Preenchido**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; contorno é o padrão.
+- Em **Menu > Configurações > Sistema**, alterne entre os estilos **Preenchido** e **Contorno**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; preenchido é o padrão.
 - Carrossel horizontal com cinco telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje, Spotify e tarefas. As telas de tarefas, eventos e Spotify não aparecem mais no menu.
 - Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
 - Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
@@ -67,8 +67,10 @@ O projeto usa o alvo PlatformIO `esp32s3`, placa `m5stack-cardputer`, framework 
 - Tela Spotify no carrossel com faixa atual, artista, capa e controles pela Web API. Requer Spotify Premium e um dispositivo ativo no Spotify Connect para controlar a reprodução.
 - Na tela inicial, artista e faixa alternam com frases musicais e eventos da Agenda; a música aparece com maior frequência e tem prioridade sobre o texto dos eventos. Cada nova faixa em reprodução provoca uma reação musical do Buddy.
 - Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com recompensa musical de 2 XP e intervalo de dez minutos.
-- XP, nível, contagens por ação e conquistas são gravados no cartão microSD em `/MadBit32/buddy_stats.json`; a NVS interna continua como cópia de compatibilidade. Insira um cartão microSD para manter o progresso quando a memória interna for apagada.
+- XP, nível, contagens por ação e conquistas são gravados no cartão microSD em `/MadBit32/buddy_stats.json`. O arquivo inclui uma assinatura HMAC-SHA256 com chave fixa no firmware, então a validação continua funcionando se a NVS for apagada. Alterações manuais no arquivo são rejeitadas e o firmware usa o progresso da NVS como fallback. Isso só dificulta adulterações casuais: como a chave acompanha o firmware, alguém com acesso ao código/binário pode extraí-la e recalcular a assinatura. A cor e o estilo da face do Buddy também são copiados para `/MadBit32/buddy_settings.json` e restaurados se as respectivas preferências da NVS não existirem. A montagem reconhece volumes FAT32 em partições GPT sem alterar a tabela do cartão. Insira um cartão microSD para manter o progresso e essas preferências quando a memória interna for apagada.
+- A lista de tarefas e seu estado concluído são mantidos na NVS e também em `/MadBit32/buddy_tasks.json`; se as tarefas não estiverem na NVS, o firmware restaura a cópia do cartão.
 - Diagnóstico de rede e relógio sincronizado por NTP quando há Wi-Fi.
+- Sincronizações de Spotify, clima e Agenda/Calendário são executadas em segundo plano; a interface continua lendo teclas enquanto aguarda respostas. A busca de redes Wi-Fi também é assíncrona.
 
 ### Clima
 
@@ -76,7 +78,7 @@ O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem
 
 ### Wi-Fi e preferências do dispositivo
 
-Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste o brilho da tela. O LED RGB fica apagado fora do afinador e indica a afinação com brilho máximo; enquanto o afinador estiver aberto, o backlight também sobe ao máximo e volta ao valor configurado ao sair. No Cardputer v1.1, a placa pode não alimentar corretamente o LED RGB quando o backlight está abaixo de 100%. O Buddy pode usar nove cores: verde, ciano, amarelo, branco, azul, roxo, rosa, laranja e vermelho.
+Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. A busca ocorre em segundo plano; enquanto os resultados chegam, o loop principal continua processando a interface. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, cor do Buddy e face preenchida/contorno; brilho e volume ficam na NVS, enquanto cor e face também têm cópia no microSD. O LED RGB fica apagado fora do afinador e indica a afinação com brilho máximo; enquanto o afinador estiver aberto, o backlight também sobe ao máximo e volta ao valor configurado ao sair. No Cardputer v1.1, a placa pode não alimentar corretamente o LED RGB quando o backlight está abaixo de 100%. O Buddy pode usar nove cores: verde, ciano, amarelo, branco, azul, roxo, rosa, laranja e vermelho.
 
 ### Google Agenda
 
@@ -121,7 +123,7 @@ Cada pessoa deve criar seu próprio app Spotify e autorizar sua própria conta. 
 
    No Windows, também pode usar `py -3 scripts/spotify_auth.py`. O script usa apenas a biblioteca padrão do Python: ele abre o navegador para pedir os escopos `user-read-playback-state` e `user-modify-playback-state`, recebe o retorno local na porta `8888` e grava `include/SpotifyCredentials.h` com o Client ID e o refresh token. Informe o Client ID quando solicitado. Mantenha o script rodando até o navegador confirmar a autorização. Se a porta `8888` já estiver ocupada, encerre o programa que a utiliza e tente novamente.
 
-4. Compile e grave o firmware. Conecte o Cardputer ao Wi-Fi, comece a tocar uma faixa em algum dispositivo Spotify Connect ativo e navegue com `←`/`→` até a tela Spotify. Use `ENTER` para play/pause, `;`/`.` para faixa anterior/próxima e `R` para atualizar.
+4. Compile e grave o firmware. Isso é necessário também depois de executar novamente o script, pois as credenciais são incluídas na compilação. Conecte o Cardputer ao Wi-Fi, comece a tocar uma faixa em algum dispositivo Spotify Connect ativo e navegue com `←`/`→` até a tela Spotify. Use `ENTER` para play/pause, `;`/`.` para faixa anterior/próxima e `R` para atualizar.
 
 Apps recém-criados ficam em modo de desenvolvimento: atualmente o proprietário precisa ter Spotify Premium e pode autorizar até cinco usuários; outras contas precisam ser adicionadas na lista de usuários do app no Dashboard. Os controles de reprodução também exigem Premium e um dispositivo Spotify Connect ativo. Esses limites são definidos pelo Spotify e podem mudar. Cada colaborador que quiser testar deve criar seu próprio app ou ser autorizado pelo proprietário, sem compartilhar refresh tokens.
 
@@ -133,6 +135,9 @@ Apps recém-criados ficam em modo de desenvolvimento: atualmente o proprietário
 - **Erro ao redirecionar ou aguardar autorização:** confira se o Redirect URI cadastrado é exatamente `http://127.0.0.1:8888/callback`, se o navegador está no mesmo computador que executa o script e se a porta `8888` está livre.
 - **Spotify HTTP 403 / Spotify Premium necessário:** confira Premium, autorização da conta e, em modo de desenvolvimento, a lista de usuários autorizados do app.
 - **Spotify HTTP 404 / Abra o Spotify em um dispositivo:** inicie uma reprodução em um dispositivo Spotify Connect ativo e atualize a tela.
+- **Spotify: reautorize:** o refresh token expirou ou foi revogado. O Spotify passou a exigir nova autorização a cada seis meses; execute `scripts/spotify_auth.py`, recompile e grave o firmware. O firmware também persiste um refresh token substituto caso o Spotify o envie durante a renovação.
+- **OAuth Spotify HTTP 400:** confira a autorização; o refresh token expirado/revogado agora aparece como **Spotify: reautorize**. Outros erros HTTP podem ser temporários.
+- **Spotify JSON: NoMemory / InvalidInput:** indica falha ao interpretar a resposta, diferente de expiração OAuth. A resposta é filtrada para reduzir o uso de memória; se o erro persistir no firmware mais recente, confira a conexão e a resposta da API. `InvalidInput` também pode indicar resposta vazia ou inesperada.
 - **Nada tocando:** o app está autorizado, mas não há faixa ativa para exibir.
 
 ## Controles
@@ -189,7 +194,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação; `0.8.0` adicionou a tela Spotify ao carrossel; `1.0.0` adiciona QR code do repositório, persistência de progresso no microSD e otimizações de tamanho, além de remover as funções BLE não utilizadas. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação; `0.8.0` adicionou a tela Spotify ao carrossel; `1.0.0` adicionou QR code do repositório, persistência de progresso no microSD e otimizações de tamanho, além de remover as funções BLE não utilizadas; `1.1.0` moveu sincronizações de rede e a busca Wi-Fi para processamento em segundo plano; `1.1.1` reduziu o uso de memória ao processar a resposta de reprodução do Spotify e definiu a face preenchida como padrão. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Segurança de credenciais
 

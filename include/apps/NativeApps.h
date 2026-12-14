@@ -5,6 +5,7 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include <math.h>
+#include "BuddyStatsStorage.h"
 #include "PdmMicCapture.h"
 #include "PitchDetector.h"
 #include "routines/SoundLevelClassifier.h"
@@ -12,7 +13,7 @@
 namespace NativeApps {
 
 enum { FOCUS_MS = 25UL * 60UL * 1000UL, BREAK_MS = 5UL * 60UL * 1000UL };
-enum { MAX_TASKS = 20, VISIBLE_TASKS = 5 };
+enum { MAX_TASKS = BUDDY_TASKS_MAX, VISIBLE_TASKS = 5 };
 
 struct PomodoroState {
     bool onBreak;
@@ -52,6 +53,8 @@ static uint8_t taskCount = 0;
 static uint8_t taskSelected = 0;
 static bool taskEditing = false;
 static String taskDraft;
+static bool tasksPendingOnSd = false;
+static uint32_t lastTasksSdSaveAttempt = 0;
 static const char* const oracleAnswers[] = {
     "Sim. Mas confira o amplificador.",
     "Nao. Nem o Ozzy faria isso hoje.",
@@ -382,27 +385,81 @@ inline void drawNetworkDiagnostic(bool wifiConnected, const String& ssid,
     footer("R: atualizar  `: voltar");
 }
 
-inline void loadTasks(Preferences& prefs) {
-    taskCount = 0;
-    for (uint8_t i = 0; i < MAX_TASKS; ++i) {
-        const String titleKey = "todo" + String(i);
-        const String doneKey = "todod" + String(i);
-        taskTitles[i] = prefs.getString(titleKey.c_str(), "");
-        taskDone[i] = prefs.getBool(doneKey.c_str(), false);
-        if (taskTitles[i].length()) taskCount = i + 1;
+inline BuddyTasksSnapshot tasksSnapshot() {
+    BuddyTasksSnapshot snapshot = {};
+    snapshot.count = taskCount;
+    for (uint8_t i = 0; i < taskCount; ++i) {
+        snapshot.titles[i] = taskTitles[i];
+        snapshot.done[i] = taskDone[i];
     }
-    taskSelected = taskCount ? min(taskSelected, static_cast<uint8_t>(taskCount - 1)) : 0;
-    taskEditing = false;
-    taskDraft = "";
+    return snapshot;
 }
 
-inline void saveTasks(Preferences& prefs) {
+inline void writeTasksToNvs(Preferences& prefs) {
     for (uint8_t i = 0; i < MAX_TASKS; ++i) {
         const String titleKey = "todo" + String(i);
         const String doneKey = "todod" + String(i);
         prefs.putString(titleKey.c_str(), taskTitles[i]);
         prefs.putBool(doneKey.c_str(), taskDone[i]);
     }
+}
+
+inline void syncTasksToSd(BuddyStatsStorage& storage) {
+    lastTasksSdSaveAttempt = millis();
+    tasksPendingOnSd = !storage.saveTasks(tasksSnapshot());
+}
+
+inline void saveTasks(Preferences& prefs, BuddyStatsStorage& storage) {
+    writeTasksToNvs(prefs);
+    syncTasksToSd(storage);
+}
+
+inline void retryTasksSdSave(BuddyStatsStorage& storage, uint32_t now) {
+    if (!tasksPendingOnSd ||
+        now - lastTasksSdSaveAttempt < 30000UL) {
+        return;
+    }
+    syncTasksToSd(storage);
+}
+
+inline void loadTasks(Preferences& prefs, BuddyStatsStorage& storage) {
+    bool hasNvsTasks = false;
+    for (uint8_t i = 0; i < MAX_TASKS; ++i) {
+        const String titleKey = "todo" + String(i);
+        const String doneKey = "todod" + String(i);
+        if (prefs.isKey(titleKey.c_str()) || prefs.isKey(doneKey.c_str())) {
+            hasNvsTasks = true;
+            break;
+        }
+    }
+
+    BuddyTasksSnapshot sdTasks = {};
+    const bool hasSdTasks = storage.loadTasks(sdTasks);
+    taskCount = 0;
+    for (uint8_t i = 0; i < MAX_TASKS; ++i) {
+        taskTitles[i] = "";
+        taskDone[i] = false;
+    }
+    if (!hasNvsTasks && hasSdTasks) {
+        taskCount = sdTasks.count;
+        for (uint8_t i = 0; i < taskCount; ++i) {
+            taskTitles[i] = sdTasks.titles[i];
+            taskDone[i] = sdTasks.done[i];
+        }
+        writeTasksToNvs(prefs);
+    } else {
+        for (uint8_t i = 0; i < MAX_TASKS; ++i) {
+            const String titleKey = "todo" + String(i);
+            const String doneKey = "todod" + String(i);
+            taskTitles[i] = prefs.getString(titleKey.c_str(), "");
+            taskDone[i] = prefs.getBool(doneKey.c_str(), false);
+            if (taskTitles[i].length()) taskCount = i + 1;
+        }
+        if (hasNvsTasks) syncTasksToSd(storage);
+    }
+    taskSelected = taskCount ? min(taskSelected, static_cast<uint8_t>(taskCount - 1)) : 0;
+    taskEditing = false;
+    taskDraft = "";
 }
 
 template <typename Keys>
@@ -451,7 +508,8 @@ inline bool tasksEditing() { return taskEditing; }
 
 template <typename Keys>
 inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
-                           bool escape, Preferences& prefs) {
+                           bool escape, Preferences& prefs,
+                           BuddyStatsStorage& storage) {
     if (taskEditing) {
         if (escape) { taskEditing = false; taskDraft = ""; return false; }
         if (keys.del && taskDraft.length()) {
@@ -462,14 +520,17 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
                 taskTitles[taskCount] = taskDraft;
                 taskDone[taskCount] = false;
                 taskSelected = taskCount++;
-                saveTasks(prefs);
+                saveTasks(prefs, storage);
             }
             taskEditing = false;
             taskDraft = "";
             return false;
         }
         for (char c : keys.word) {
-            if (c >= 32 && c <= 126 && taskDraft.length() < 26) taskDraft += c;
+            if (c >= 32 && c <= 126 &&
+                taskDraft.length() < BUDDY_TASK_TITLE_MAX) {
+                taskDraft += c;
+            }
         }
         return false;
     }
@@ -478,7 +539,7 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
     else if (keys.enter && taskCount) {
         const bool completed = !taskDone[taskSelected];
         taskDone[taskSelected] = !taskDone[taskSelected];
-        saveTasks(prefs);
+        saveTasks(prefs, storage);
         return completed;
     } else {
         bool add = false, remove = false;
@@ -493,7 +554,7 @@ inline bool handleTaskKeys(const Keys& keys, bool up, bool down,
             }
             taskTitles[--taskCount] = ""; taskDone[taskCount] = false;
             if (taskCount && taskSelected >= taskCount) taskSelected = taskCount - 1;
-            saveTasks(prefs);
+            saveTasks(prefs, storage);
         }
     }
     return false;

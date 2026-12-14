@@ -2,6 +2,9 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include <time.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
 #include "KeyboardControls.h"
 #include "personality/Bitmaps.h"
 #include "personality/BatteryAge.h"
@@ -61,6 +64,45 @@ uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
 ArpeggioPlayer arpejador;
 SpotifyPlayback spotifyPlayback;
+SpotifyPlayback spotifyNetworkWorker;
+WeatherDisplay weatherNetworkWorker;
+GoogleCalendar calendarNetworkWorker;
+CalendarBrowser calendarBrowserNetworkWorker;
+enum BackgroundNetworkJobType : uint8_t {
+    NETWORK_JOB_SPOTIFY_POLL,
+    NETWORK_JOB_SPOTIFY_CONTROL,
+    NETWORK_JOB_WEATHER,
+    NETWORK_JOB_CALENDAR,
+    NETWORK_JOB_CALENDAR_BROWSER
+};
+struct BackgroundNetworkJob {
+    BackgroundNetworkJobType type;
+    bool active;
+    bool connected;
+    bool enabled;
+    uint8_t intervalMinutes;
+    SpotifyAction spotifyAction;
+    uint32_t requestedAt;
+};
+struct BackgroundNetworkResult {
+    BackgroundNetworkJobType type;
+    bool changed;
+};
+QueueHandle_t backgroundNetworkQueue = nullptr;
+QueueHandle_t backgroundNetworkResultQueue = nullptr;
+String backgroundWeatherCity;
+bool backgroundNetworkBusy = false;
+bool backgroundNetworkReady = false;
+bool calendarRefreshPending = false;
+bool weatherRefreshPending = false;
+bool spotifyRefreshPending = false;
+SpotifyAction pendingSpotifyActions[8];
+uint8_t pendingSpotifyActionCount = 0;
+uint32_t lastSpotifyJobAt = 0;
+uint32_t lastWeatherJobAt = 0;
+uint32_t lastCalendarJobAt = 0;
+uint32_t lastCalendarBrowserJobAt = 0;
+uint8_t nextBackgroundService = 0;
 bool microfoneAtivoAntesDoArpejo = false;
 bool audioBloqueadoAposReset = false;
 bool somInicialTocado = false;
@@ -145,10 +187,204 @@ const uint32_t DURACAO_REACAO_EVENTO_MS = 5000UL;
 const uint32_t DURACAO_FALA_MS = 5000UL;
 const int HOME_BUDDY_X = 48;
 const int HOME_BUDDY_Y = 4;
+bool telaInicioInicializada = false;
 int64_t minutoRelogioInicioExibido = -2;
 bool relogioInicioSincronizado = false;
 
 void renderizarTela();
+
+void backgroundNetworkTask(void*) {
+    BackgroundNetworkJob job;
+    for (;;) {
+        if (xQueueReceive(backgroundNetworkQueue, &job, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        BackgroundNetworkResult result = {job.type, false};
+        switch (job.type) {
+            case NETWORK_JOB_SPOTIFY_POLL:
+                result.changed = spotifyNetworkWorker.update(
+                    job.active, job.connected, job.requestedAt);
+                break;
+            case NETWORK_JOB_SPOTIFY_CONTROL:
+            {
+                const String previousStatus = spotifyNetworkWorker.status();
+                spotifyNetworkWorker.control(job.spotifyAction,
+                                             job.connected);
+                result.changed = previousStatus !=
+                                 spotifyNetworkWorker.status();
+                break;
+            }
+            case NETWORK_JOB_WEATHER:
+                result.changed = weatherNetworkWorker.update(
+                    backgroundWeatherCity, job.connected, job.requestedAt);
+                break;
+            case NETWORK_JOB_CALENDAR: {
+                const uint32_t before = calendarNetworkWorker.revision();
+                calendarNetworkWorker.update(
+                    GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
+                    job.enabled, job.connected, job.intervalMinutes,
+                    job.requestedAt);
+                result.changed = before != calendarNetworkWorker.revision();
+                break;
+            }
+            case NETWORK_JOB_CALENDAR_BROWSER:
+                result.changed = calendarBrowserNetworkWorker.update(
+                    GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
+                    job.connected);
+                break;
+        }
+        xQueueSend(backgroundNetworkResultQueue, &result, portMAX_DELAY);
+    }
+}
+
+bool enqueueBackgroundNetworkJob(const BackgroundNetworkJob& job) {
+    if (!backgroundNetworkQueue || backgroundNetworkBusy) return false;
+    if (xQueueSend(backgroundNetworkQueue, &job, 0) != pdTRUE) return false;
+    backgroundNetworkBusy = true;
+    return true;
+}
+
+void startBackgroundNetwork() {
+    backgroundNetworkQueue = xQueueCreate(1, sizeof(BackgroundNetworkJob));
+    backgroundNetworkResultQueue = xQueueCreate(
+        1, sizeof(BackgroundNetworkResult));
+    if (!backgroundNetworkQueue || !backgroundNetworkResultQueue) return;
+    backgroundNetworkReady = xTaskCreatePinnedToCore(
+        backgroundNetworkTask, "madbit_net", 12288,
+        nullptr, 1, nullptr, 0) == pdPASS;
+}
+
+void applyBackgroundNetworkResult(bool& spotifyChanged,
+                                  bool& weatherChanged,
+                                  bool& browserChanged) {
+    if (!backgroundNetworkResultQueue) return;
+    BackgroundNetworkResult result;
+    if (xQueueReceive(backgroundNetworkResultQueue, &result, 0) != pdTRUE) {
+        return;
+    }
+    backgroundNetworkBusy = false;
+    switch (result.type) {
+        case NETWORK_JOB_SPOTIFY_POLL:
+        case NETWORK_JOB_SPOTIFY_CONTROL:
+            spotifyPlayback = spotifyNetworkWorker;
+            spotifyChanged = result.changed;
+            break;
+        case NETWORK_JOB_WEATHER:
+            weatherDisplay = weatherNetworkWorker;
+            if (weatherRefreshPending) {
+                weatherDisplay.refreshAfterReconnect();
+                weatherRefreshPending = false;
+            }
+            weatherChanged = result.changed;
+            break;
+        case NETWORK_JOB_CALENDAR:
+            googleCalendar = calendarNetworkWorker;
+            if (calendarRefreshPending) {
+                googleCalendar.requestRefresh();
+                calendarRefreshPending = false;
+            }
+            break;
+        case NETWORK_JOB_CALENDAR_BROWSER:
+            calendarBrowser.mergeNetworkCache(calendarBrowserNetworkWorker);
+            browserChanged = result.changed;
+            break;
+    }
+}
+
+bool queueSpotifyControl(SpotifyAction action) {
+    if (pendingSpotifyActionCount >=
+        sizeof(pendingSpotifyActions) / sizeof(pendingSpotifyActions[0])) {
+        return false;
+    }
+    pendingSpotifyActions[pendingSpotifyActionCount++] = action;
+    return true;
+}
+
+void scheduleBackgroundNetwork(uint32_t now, bool connected) {
+    if (backgroundNetworkBusy || !backgroundNetworkReady) return;
+    BackgroundNetworkJob job = {};
+    job.connected = connected;
+    job.requestedAt = now;
+
+    if (pendingSpotifyActionCount) {
+        spotifyNetworkWorker = spotifyPlayback;
+        if (spotifyRefreshPending) {
+            spotifyNetworkWorker.requestRefresh();
+            spotifyRefreshPending = false;
+        }
+        job.type = NETWORK_JOB_SPOTIFY_CONTROL;
+        job.spotifyAction = pendingSpotifyActions[0];
+        for (uint8_t i = 1; i < pendingSpotifyActionCount; ++i) {
+            pendingSpotifyActions[i - 1] = pendingSpotifyActions[i];
+        }
+        --pendingSpotifyActionCount;
+        enqueueBackgroundNetworkJob(job);
+        return;
+    }
+
+    if (stateMachine.getEstado() == TELA_CALENDARIO &&
+        calendarBrowser.networkRequestPending() &&
+        now - lastCalendarBrowserJobAt >= 1000UL &&
+        GOOGLE_CALENDAR_ENDPOINT[0] && GOOGLE_CALENDAR_KEY[0]) {
+        calendarBrowserNetworkWorker = calendarBrowser;
+        job.type = NETWORK_JOB_CALENDAR_BROWSER;
+        lastCalendarBrowserJobAt = now;
+        enqueueBackgroundNetworkJob(job);
+        return;
+    }
+
+    for (uint8_t attempt = 0; attempt < 3; ++attempt) {
+        const uint8_t candidate = (nextBackgroundService + attempt) % 3;
+        if (candidate == 0 &&
+            (stateMachine.getEstado() == TELA_SPOTIFY ||
+             stateMachine.getEstado() == TELA_PRINCIPAL) &&
+            now - lastSpotifyJobAt >= 5000UL && spotifyPlayback.configured()) {
+            spotifyNetworkWorker = spotifyPlayback;
+            if (spotifyRefreshPending) {
+                spotifyNetworkWorker.requestRefresh();
+                spotifyRefreshPending = false;
+            }
+            job.type = NETWORK_JOB_SPOTIFY_POLL;
+            job.active = true;
+            lastSpotifyJobAt = now;
+            nextBackgroundService = 1;
+            enqueueBackgroundNetworkJob(job);
+            return;
+        }
+        if (candidate == 1 && routineSettings.enabled(ROUTINE_CALENDAR) &&
+            GOOGLE_CALENDAR_ENDPOINT[0] && GOOGLE_CALENDAR_KEY[0] &&
+            now - lastCalendarJobAt >= 5000UL) {
+            calendarNetworkWorker = googleCalendar;
+            if (calendarRefreshPending) {
+                calendarNetworkWorker.requestRefresh();
+                calendarRefreshPending = false;
+            }
+            job.type = NETWORK_JOB_CALENDAR;
+            job.enabled = routineSettings.enabled(ROUTINE_CALENDAR);
+            job.intervalMinutes = calendarSettings.intervalMinutes();
+            lastCalendarJobAt = now;
+            nextBackgroundService = 2;
+            enqueueBackgroundNetworkJob(job);
+            return;
+        }
+        if (candidate == 2 && connected &&
+            (routineSettings.enabled(ROUTINE_WEATHER) ||
+             stateMachine.getEstado() == TELA_PREVISAO) &&
+            now - lastWeatherJobAt >= 5000UL) {
+            weatherNetworkWorker = weatherDisplay;
+            if (weatherRefreshPending) {
+                weatherNetworkWorker.refreshAfterReconnect();
+                weatherRefreshPending = false;
+            }
+            backgroundWeatherCity = weatherSettings.city();
+            job.type = NETWORK_JOB_WEATHER;
+            lastWeatherJobAt = now;
+            nextBackgroundService = 0;
+            enqueueBackgroundNetworkJob(job);
+            return;
+        }
+    }
+}
 
 void mostrarAvisoBuddy(const String& titulo, const String& detalhe,
                        uint16_t cor, uint32_t duracao = 3500UL) {
@@ -1105,7 +1341,19 @@ void desenharIndicadorOrgulhoso() {
 }
 
 void renderizarInicio() {
-    M5Cardputer.Display.fillScreen(BLACK);
+    if (!telaInicioInicializada) {
+        M5Cardputer.Display.fillScreen(BLACK);
+        telaInicioInicializada = true;
+    }
+
+    M5Cardputer.Display.fillRect(0, 0, 48, 30, BLACK);
+    M5Cardputer.Display.fillRect(208, 0, 32, 30, BLACK);
+    M5Cardputer.Display.fillRect(
+        HOME_BUDDY_X, HOME_BUDDY_Y,
+        MADBIT_FACE_WIDTH * 3 / 2, MADBIT_FACE_HEIGHT * 3 / 2, BLACK);
+    M5Cardputer.Display.fillRect(192, 42, 48, 24, BLACK);
+    M5Cardputer.Display.fillRect(192, 68, 48, 32, BLACK);
+    M5Cardputer.Display.fillRect(0, 104, 240, 31, BLACK);
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(CYAN, BLACK);
     if (weatherDisplay.hasTemperature()) {
@@ -1681,7 +1929,11 @@ void renderizarAplicativo(const char* titulo, const char* linha1,
 }
 
 void renderizarTela() {
-    switch (stateMachine.getEstado()) {
+    const EstadoTela tela = stateMachine.getEstado();
+    if (tela != TELA_PRINCIPAL) {
+        telaInicioInicializada = false;
+    }
+    switch (tela) {
         case TELA_PRINCIPAL:
             renderizarInicio();
             break;
@@ -2003,7 +2255,7 @@ void setup() {
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
     wifiSettings.begin();
-    systemSettings.begin();
+    systemSettings.begin(armazenamentoProgressoSD);
     statusLed.begin();
     weatherSettings.begin();
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
@@ -2011,9 +2263,10 @@ void setup() {
     memoriaBuddy.begin("buddy_mem", false);
     armazenamentoProgressoSD.begin();
     ultimaFaixaSpotifyPremiada = memoriaBuddy.getString("spotify_track", "");
-    NativeApps::loadTasks(memoriaBuddy);
+    NativeApps::loadTasks(memoriaBuddy, armazenamentoProgressoSD);
     BuddyStatsSnapshot statsNoSD = {};
     const bool progressoLidoDoSD = armazenamentoProgressoSD.load(statsNoSD);
+    const bool usarNvsParaProgresso = !progressoLidoDoSD;
     progressoBuddyPendenteNoSD = !progressoLidoDoSD;
     const uint8_t nivelBuddySalvo = progressoLidoDoSD
         ? statsNoSD.level : memoriaBuddy.getUChar("buddy_level", 1);
@@ -2026,7 +2279,7 @@ void setup() {
         progressoBuddy.restore(statsNoSD.level, statsNoSD.xp,
             statsNoSD.totalXp, statsNoSD.actionCounts,
             statsNoSD.achievementMask);
-    } else if (metricasV1Salvas) {
+    } else if (usarNvsParaProgresso && metricasV1Salvas) {
         uint32_t contagensAcoes[BUDDY_ACTION_COUNT];
         for (uint8_t i = 0; i < BUDDY_ACTION_COUNT; ++i) {
             contagensAcoes[i] = memoriaBuddy.getUInt(CHAVES_ACOES_XP[i], 0);
@@ -2097,10 +2350,18 @@ void setup() {
                         : PHRASES_IRONY);
     stateMachine.setEstado(TELA_PRINCIPAL);
     renderizarTela();
+    startBackgroundNetwork();
 }
 
 void loop() {
     M5Cardputer.update();
+    systemSettings.retryPendingSdSave(millis());
+    NativeApps::retryTasksSdSave(armazenamentoProgressoSD, millis());
+    bool spotifyMudou = false;
+    bool climaAtualizado = false;
+    bool calendarioBrowserMudou = false;
+    applyBackgroundNetworkResult(spotifyMudou, climaAtualizado,
+                                 calendarioBrowserMudou);
     atualizarBrilhoAfinador();
     atualizarLedStatus();
     const uint32_t agoraAudio = millis();
@@ -2127,18 +2388,14 @@ void loop() {
     atualizarIdadePelaBateria();
 
     const bool wifiConectado = wifiSettings.status() == WL_CONNECTED;
-    const EstadoTela telaAntesSpotify = stateMachine.getEstado();
-    const String uriSpotifyAntes = spotifyPlayback.trackUri();
-    const bool spotifyTocavaAntes = spotifyPlayback.isPlaying();
-    const bool spotifyMudou = spotifyPlayback.update(
-        telaAntesSpotify == TELA_SPOTIFY || telaAntesSpotify == TELA_PRINCIPAL,
-        wifiConectado, millis());
     const String uriSpotifyAtual = spotifyPlayback.trackUri();
+    static String ultimaUriSpotifyObservada;
+    static bool spotifyTocavaAntes = false;
     const bool faixaSpotifyNova = spotifyPlayback.isPlaying() &&
-        uriSpotifyAtual.length() && uriSpotifyAtual != uriSpotifyAntes;
+        uriSpotifyAtual.length() && uriSpotifyAtual != ultimaUriSpotifyObservada;
     if (spotifyPlayback.isPlaying() &&
         (!spotifyTocavaAntes || faixaSpotifyNova)) {
-        if (telaAntesSpotify == TELA_PRINCIPAL) {
+        if (stateMachine.getEstado() == TELA_PRINCIPAL) {
             escolherReacao(FACE_MUSICA, PHRASES_MUSIC);
         } else {
             registrarReacaoApp(FACE_MUSICA, PHRASES_MUSIC);
@@ -2149,15 +2406,17 @@ void loop() {
         memoriaBuddy.putString("spotify_track", ultimaFaixaSpotifyPremiada);
         concederXp(BUDDY_ACTION_MUSIC, millis());
     }
+    ultimaUriSpotifyObservada = uriSpotifyAtual;
+    spotifyTocavaAntes = spotifyPlayback.isPlaying();
     if (spotifyMudou && stateMachine.getEstado() == TELA_SPOTIFY) {
         renderizarSpotify();
     }
     atualizarRotinaHorario(wifiConectado, millis());
     atualizarRelogioInicio();
     const bool telaPrevisaoAtiva = stateMachine.getEstado() == TELA_PREVISAO;
-    const bool climaAtualizado =
-        (routineSettings.enabled(ROUTINE_WEATHER) || telaPrevisaoAtiva) &&
-        weatherDisplay.update(weatherSettings.city(), wifiConectado, millis());
+    if (!routineSettings.enabled(ROUTINE_WEATHER) && !telaPrevisaoAtiva) {
+        climaAtualizado = false;
+    }
     static int assinaturaClimaAnterior = -1;
     bool climaMudouDeVerdade = false;
     if (climaAtualizado && weatherDisplay.hasTemperature()) {
@@ -2183,14 +2442,12 @@ void loop() {
         }
         assinaturaClimaAnterior = assinaturaClima;
     }
-    googleCalendar.update(
-        GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
-        routineSettings.enabled(ROUTINE_CALENDAR), wifiConectado,
-        calendarSettings.intervalMinutes(), millis());
-    const bool calendarioBrowserMudou =
-        stateMachine.getEstado() == TELA_CALENDARIO &&
-        calendarBrowser.update(GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY,
-                               wifiConectado);
+    if (stateMachine.getEstado() == TELA_CALENDARIO &&
+        (!GOOGLE_CALENDAR_ENDPOINT[0] || !GOOGLE_CALENDAR_KEY[0] ||
+         !wifiConectado)) {
+        calendarioBrowserMudou |= calendarBrowser.update(
+            GOOGLE_CALENDAR_ENDPOINT, GOOGLE_CALENDAR_KEY, wifiConectado);
+    }
     atualizarEstadoInternet(wifiConectado);
     memorizarDiaComAgenda();
     avisarProximoEvento(millis());
@@ -2208,8 +2465,8 @@ void loop() {
     const bool wifiMudou = atualizarTransicaoWifi(wifiConectado, millis());
     if (wifiMudou) {
         if (wifiConectadoEstavel) {
-            weatherDisplay.refreshAfterReconnect();
-            googleCalendar.refreshAfterReconnect();
+            weatherRefreshPending = true;
+            calendarRefreshPending = true;
             calendarBrowser.refreshAfterReconnect();
             somWifiEmFila = ARPEGGIO_WIFI_UP;
         } else {
@@ -2284,7 +2541,8 @@ void loop() {
             redesenhar = true;
         } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
-                                       memoriaBuddy);
+                                       memoriaBuddy,
+                                       armazenamentoProgressoSD);
             redesenhar = true;
         } else if (tela == TELA_CALENDARIO &&
                    calendarBrowser.view() == CalendarBrowser::DAY_VIEW &&
@@ -2355,27 +2613,27 @@ void loop() {
                    (leftArrow || rightArrow)) {
             stateMachine.navegarPainelHorizontal(rightArrow ? 1 : -1);
             if (stateMachine.getEstado() == TELA_SPOTIFY) {
-                spotifyPlayback.requestRefresh();
+                spotifyRefreshPending = true;
             }
             redesenhar = true;
         } else if (tela == TELA_SPOTIFY) {
             if (teclas.enter) {
-                spotifyPlayback.control(spotifyPlayback.isPlaying()
-                    ? SPOTIFY_PAUSE : SPOTIFY_PLAY, wifiConectado);
+                queueSpotifyControl(spotifyPlayback.isPlaying()
+                    ? SPOTIFY_PAUSE : SPOTIFY_PLAY);
                 redesenhar = true;
             } else if (keyUp || KeyboardControls::up(teclas, 0)) {
-                spotifyPlayback.control(SPOTIFY_PREVIOUS, wifiConectado);
+                queueSpotifyControl(SPOTIFY_PREVIOUS);
                 redesenhar = true;
             } else if (keyDown || KeyboardControls::down(teclas, 0)) {
-                spotifyPlayback.control(SPOTIFY_NEXT, wifiConectado);
+                queueSpotifyControl(SPOTIFY_NEXT);
                 redesenhar = true;
             } else if (keyR || KeyboardControls::character(teclas, 'r')) {
-                spotifyPlayback.requestRefresh();
+                spotifyRefreshPending = true;
             }
         } else if (tela == TELA_EVENTOS) {
             const uint8_t count = googleCalendar.eventCount();
             if (keyR || KeyboardControls::character(teclas, 'r')) {
-                googleCalendar.requestRefresh();
+                calendarRefreshPending = true;
                 redesenhar = true;
             } else if ((KeyboardControls::up(teclas, 0) || keyUp) && indiceEventoVisivel > 0) {
                 --indiceEventoVisivel;
@@ -2387,14 +2645,15 @@ void loop() {
             }
         } else if (tela == TELA_TAREFAS) {
             if (NativeApps::handleTaskKeys(teclas, keyUp, keyDown, false,
-                                           memoriaBuddy)) {
+                                           memoriaBuddy,
+                                           armazenamentoProgressoSD)) {
                 concederXp(BUDDY_ACTION_TASK, millis());
             }
             redesenhar = true;
         } else if (tela == TELA_REDE) {
             if (keyR || KeyboardControls::character(teclas, 'r')) {
-                weatherDisplay.refreshAfterReconnect();
-                googleCalendar.refreshAfterReconnect();
+                weatherRefreshPending = true;
+                calendarRefreshPending = true;
                 redesenhar = true;
             }
         } else if (tela != TELA_STATUS && !telaDeConfiguracoes(tela) &&
@@ -2574,5 +2833,7 @@ void loop() {
         wifiSettings.draw();
     }
 
+    scheduleBackgroundNetwork(millis(),
+                              wifiSettings.status() == WL_CONNECTED);
     delay(5);
 }

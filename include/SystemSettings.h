@@ -4,24 +4,53 @@
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include <Preferences.h>
+#include "BuddyStatsStorage.h"
 
 class SystemSettings {
 public:
     enum { BUDDY_COLOR_COUNT = 9 };
 
     SystemSettings() : selected_(0), brightness_(128), notificationVolume_(55),
-                       buddyColorIndex_(0), buddyFilled_(false) {}
+                       buddyColorIndex_(0), buddyFilled_(true), storage_(nullptr),
+                       pendingSdSave_(false), lastSdSaveAttempt_(0) {}
 
-    void begin() {
-        preferences_.begin("madbit", false);
+    void begin(BuddyStatsStorage& storage) {
+        storage_ = &storage;
+        if (!preferences_.begin("madbit", false)) {
+            log_e("Configurações: falha ao abrir preferências NVS");
+        }
         brightness_ = preferences_.getUChar("screen_bright", 128);
         if (brightness_ < 32) brightness_ = 128;
         notificationVolume_ = preferences_.getUChar("notify_vol", 55);
         if (notificationVolume_ > 100) notificationVolume_ = 55;
-        buddyColorIndex_ = preferences_.getUChar("buddy_color", 0);
+        const bool hasNvsBuddySettings =
+            preferences_.isKey("buddy_color") &&
+            preferences_.isKey("buddy_fill");
+        BuddySettingsSnapshot cardSettings = {};
+        const bool hasCardBuddySettings =
+            storage_->loadSettings(cardSettings);
+        if (hasNvsBuddySettings) {
+            buddyColorIndex_ = preferences_.getUChar("buddy_color", 0);
+            buddyFilled_ = preferences_.getBool("buddy_fill", true);
+        } else if (hasCardBuddySettings) {
+            buddyColorIndex_ = cardSettings.colorIndex;
+            buddyFilled_ = cardSettings.filled;
+            saveBuddySettingsToNvs();
+        } else {
+            buddyColorIndex_ = preferences_.getUChar("buddy_color", 0);
+            buddyFilled_ = preferences_.getBool("buddy_fill", true);
+        }
         if (buddyColorIndex_ >= BUDDY_COLOR_COUNT) buddyColorIndex_ = 0;
-        buddyFilled_ = preferences_.getBool("buddy_fill", false);
         M5Cardputer.Display.setBrightness(brightness_);
+        saveBuddySettingsToSd();
+    }
+
+    void retryPendingSdSave(uint32_t now) {
+        if (!pendingSdSave_ ||
+            now - lastSdSaveAttempt_ < 30000UL) {
+            return;
+        }
+        saveBuddySettingsToSd();
     }
 
     void draw() const {
@@ -68,18 +97,18 @@ public:
         if (selected_ == 2 && (keyLeft || has(keys, ','))) {
             buddyColorIndex_ = buddyColorIndex_
                 ? buddyColorIndex_ - 1 : BUDDY_COLOR_COUNT - 1;
-            preferences_.putUChar("buddy_color", buddyColorIndex_);
+            persistBuddySettings();
             return true;
         }
         if (selected_ == 2 && (keyRight || has(keys, '/'))) {
             buddyColorIndex_ = (buddyColorIndex_ + 1) % BUDDY_COLOR_COUNT;
-            preferences_.putUChar("buddy_color", buddyColorIndex_);
+            persistBuddySettings();
             return true;
         }
         if (selected_ == 3 &&
             (keyLeft || keyRight || has(keys, ',') || has(keys, '/'))) {
             buddyFilled_ = !buddyFilled_;
-            preferences_.putBool("buddy_fill", buddyFilled_);
+            persistBuddySettings();
             return true;
         }
         if (selected_ == 1 && (keyLeft || has(keys, ',')) &&
@@ -111,6 +140,34 @@ private:
     uint8_t notificationVolume_;
     uint8_t buddyColorIndex_;
     bool buddyFilled_;
+    BuddyStatsStorage* storage_;
+    bool pendingSdSave_;
+    uint32_t lastSdSaveAttempt_;
+
+    void persistBuddySettings() {
+        saveBuddySettingsToNvs();
+        saveBuddySettingsToSd();
+    }
+
+    void saveBuddySettingsToNvs() {
+        const size_t colorBytes =
+            preferences_.putUChar("buddy_color", buddyColorIndex_);
+        const size_t fillBytes =
+            preferences_.putBool("buddy_fill", buddyFilled_);
+        if (colorBytes != sizeof(buddyColorIndex_) ||
+            fillBytes != sizeof(uint8_t)) {
+            log_e("Configurações: falha ao gravar cor/face na NVS");
+        }
+    }
+
+    void saveBuddySettingsToSd() {
+        if (storage_ == nullptr) return;
+        lastSdSaveAttempt_ = millis();
+        const BuddySettingsSnapshot settings = {
+            buddyColorIndex_, buddyFilled_
+        };
+        pendingSdSave_ = !storage_->saveSettings(settings);
+    }
 
     struct BuddyColorOption {
         const char* name;

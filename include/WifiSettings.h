@@ -20,10 +20,11 @@ public:
     WifiSettings()
         : selected_(0), networkPicker_(false), savedNetworkPicker_(false),
           passwordPrompt_(false), connecting_(false), automaticConnection_(false),
-          scanning_(false), scanFailed_(false), selectedNetwork_(0),
+          scanning_(false), scanStartPending_(false), scanFailed_(false),
+          selectedNetwork_(0),
           selectedSavedNetwork_(0), autoNetworkIndex_(0), networkCount_(0),
           connectionStarted_(0), lastConnectionDraw_(0),
-          lastAutoConnectAttempt_(0), noticeUntil_(0) {}
+          lastAutoConnectAttempt_(0), scanStartAt_(0), noticeUntil_(0) {}
 
     void begin() {
         preferences_.begin("madbit", false);
@@ -164,6 +165,15 @@ public:
     bool handle(const Keyboard_Class::KeysState& keys,
                 bool keyUp, bool keyDown) {
         if (scanning_) {
+            if (keys.tab || has(keys, '`')) {
+                WiFi.scanDelete();
+                scanning_ = false;
+                scanStartPending_ = false;
+                WiFi.setAutoReconnect(true);
+                networkPicker_ = false;
+                reconnectSavedNetworksIfNeeded();
+                return true;
+            }
             return false;
         }
         if (connecting_) {
@@ -206,6 +216,29 @@ public:
 
     bool update() {
         const uint32_t now = millis();
+        if (scanning_) {
+            if (scanStartPending_) {
+                if (WiFi.status() == WL_CONNECTED &&
+                    now - scanStartAt_ < 250UL) return false;
+                scanStartPending_ = false;
+                const int16_t started = WiFi.scanNetworks(true, true);
+                if (started == WIFI_SCAN_FAILED) {
+                    scanning_ = false;
+                    scanFailed_ = true;
+                    WiFi.setAutoReconnect(true);
+                    return true;
+                }
+                return false;
+            }
+            const int16_t result = WiFi.scanComplete();
+            if (result == WIFI_SCAN_RUNNING) return false;
+            scanning_ = false;
+            scanFailed_ = result == WIFI_SCAN_FAILED;
+            networkCount_ = result > 0 ? result : 0;
+            selectedNetwork_ = 0;
+            WiFi.setAutoReconnect(true);
+            return true;
+        }
         if (!connecting_) {
             if (!networkPicker_ && !savedNetworkPicker_ && !passwordPrompt_ &&
                 networks_.count() && WiFi.status() != WL_CONNECTED &&
@@ -278,6 +311,7 @@ private:
     bool connecting_;
     bool automaticConnection_;
     bool scanning_;
+    bool scanStartPending_;
     bool scanFailed_;
     int selectedNetwork_;
     uint8_t selectedSavedNetwork_;
@@ -286,6 +320,7 @@ private:
     uint32_t connectionStarted_;
     uint32_t lastConnectionDraw_;
     uint32_t lastAutoConnectAttempt_;
+    uint32_t scanStartAt_;
     uint32_t noticeUntil_;
 
     static bool has(const Keyboard_Class::KeysState& keys, char wanted) {
@@ -338,14 +373,10 @@ private:
         // Bruce tambem desconecta a STA antes da busca. As credenciais permanecem salvas.
         WiFi.setAutoReconnect(false);
         WiFi.disconnect(false, false);
-        delay(100);
         WiFi.setScanTimeout(60000UL);
         WiFi.scanDelete();
-        const int16_t result = WiFi.scanNetworks(false, true);
-        scanning_ = false;
-        scanFailed_ = result < 0;
-        networkCount_ = result > 0 ? result : 0;
-        WiFi.setAutoReconnect(true);
+        scanStartPending_ = true;
+        scanStartAt_ = millis();
     }
 
     bool handleNetworkPicker(const Keyboard_Class::KeysState& keys,
