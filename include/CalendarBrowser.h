@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <string.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <time.h>
@@ -123,6 +124,50 @@ public:
     }
 
     void refreshAfterReconnect() { requestRefresh(); }
+
+    bool networkRequestPending() const {
+        return !initialized_ ||
+               ((view_ == MONTH_VIEW && monthRequestPending_) ||
+                (view_ == DAY_VIEW && dayRequestPending_));
+    }
+
+    void mergeNetworkCache(const CalendarBrowser& source) {
+        if (!initialized_ && source.initialized_) {
+            initialized_ = true;
+            selected_ = source.selected_;
+            view_ = source.view_;
+        }
+        if (source.monthCacheValid_) {
+            monthCacheValid_ = true;
+            monthCacheYear_ = source.monthCacheYear_;
+            monthCacheMonth_ = source.monthCacheMonth_;
+            memcpy(eventDays_, source.eventDays_, sizeof(eventDays_));
+        }
+        if (source.dayCacheValid_) {
+            dayCacheValid_ = true;
+            dayCacheYear_ = source.dayCacheYear_;
+            dayCacheMonth_ = source.dayCacheMonth_;
+            dayCacheDay_ = source.dayCacheDay_;
+            eventCount_ = source.eventCount_;
+            for (uint8_t i = 0; i < eventCount_; ++i) {
+                events_[i] = source.events_[i];
+            }
+            if (firstEvent_ + 4 >= eventCount_) {
+                firstEvent_ = eventCount_ > 4 ? eventCount_ - 4 : 0;
+            }
+        }
+        const bool sameSelection = view_ == source.view_ &&
+            selected_.year == source.selected_.year &&
+            selected_.month == source.selected_.month &&
+            selected_.day == source.selected_.day;
+        if (sameSelection) {
+            monthRequestPending_ = source.monthRequestPending_;
+            dayRequestPending_ = source.dayRequestPending_;
+            status_ = source.status_;
+        } else {
+            updateSelectionStatus();
+        }
+    }
 
     View view() const { return view_; }
     const CalendarDate& selectedDate() const { return selected_; }

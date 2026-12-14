@@ -4,8 +4,10 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <string.h>
 
 #if __has_include("SpotifyCredentials.h")
 #include "SpotifyCredentials.h"
@@ -24,7 +26,8 @@ enum SpotifyAction {
 class SpotifyPlayback {
 public:
     SpotifyPlayback()
-        : playing_(false), artworkSize_(0), tokenExpiresAt_(0),
+        : playing_(false), artworkSize_(0), artworkLastAttempt_(0),
+          tokenExpiresAt_(0),
           lastPoll_(0), pollAttempted_(false) {
         status_ = configured() ? "Aguardando Spotify" : "Configure o Spotify";
     }
@@ -53,12 +56,16 @@ public:
         const String previousUri = trackUri_;
         const String previousTrack = trackName_;
         const String previousArtist = artistName_;
+        const String previousArtworkUrl = artworkUrl_;
         const String statusBeforeFetch = status_;
         const bool previousPlaying = playing_;
+        const size_t previousArtworkSize = artworkSize_;
         const bool fetched = fetchPlayback();
         return previousUri != trackUri_ || previousTrack != trackName_ ||
                previousArtist != artistName_ || statusBeforeFetch != status_ ||
                previousPlaying != playing_ ||
+               previousArtworkUrl != artworkUrl_ ||
+               previousArtworkSize != artworkSize_ ||
                (!fetched && statusBeforeFetch != status_);
     }
 
@@ -124,8 +131,47 @@ public:
     size_t artworkSize() const { return artworkSize_; }
 
 private:
-    static const size_t MAX_ARTWORK_SIZE = 20000;
+    static const size_t MAX_ARTWORK_SIZE = 12 * 1024;
+
+    class ArtworkBufferStream : public Stream {
+    public:
+        ArtworkBufferStream(uint8_t* buffer, size_t capacity)
+            : buffer_(buffer), capacity_(capacity), size_(0), overflowed_(false) {}
+
+        int available() override { return 0; }
+        int read() override { return -1; }
+        int peek() override { return -1; }
+
+        size_t write(uint8_t value) override {
+            return write(&value, 1);
+        }
+
+        size_t write(const uint8_t* data, size_t length) override {
+            const size_t remaining = capacity_ - size_;
+            const size_t copied = length < remaining ? length : remaining;
+            if (copied) {
+                memcpy(buffer_ + size_, data, copied);
+                size_ += copied;
+            }
+            if (copied != length) {
+                overflowed_ = true;
+                setWriteError();
+            }
+            return copied;
+        }
+
+        size_t size() const { return size_; }
+        bool overflowed() const { return overflowed_; }
+
+    private:
+        uint8_t* buffer_;
+        size_t capacity_;
+        size_t size_;
+        bool overflowed_;
+    };
+
     String accessToken_;
+    String refreshToken_;
     String trackUri_;
     String trackName_;
     String artistName_;
@@ -134,6 +180,7 @@ private:
     bool playing_;
     uint8_t artwork_[MAX_ARTWORK_SIZE];
     size_t artworkSize_;
+    uint32_t artworkLastAttempt_;
     uint32_t tokenExpiresAt_;
     uint32_t lastPoll_;
     bool pollAttempted_;
@@ -167,6 +214,7 @@ private:
     }
 
     bool refreshAccessToken() {
+        if (!refreshToken_.length()) loadRefreshToken();
         WiFiClientSecure client;
         client.useBuiltinCACertBundle();
         HTTPClient http;
@@ -178,26 +226,74 @@ private:
         }
         http.addHeader("Content-Type", "application/x-www-form-urlencoded");
         const String body = String("grant_type=refresh_token&refresh_token=") +
-            encodeForm(MADBIT_SPOTIFY_REFRESH_TOKEN) + "&client_id=" +
+            encodeForm(refreshToken_) + "&client_id=" +
             encodeForm(MADBIT_SPOTIFY_CLIENT_ID);
         const int code = http.POST(body);
         if (code != HTTP_CODE_OK) {
+            String response = http.getString();
             http.end();
-            status_ = String("OAuth Spotify HTTP ") + code;
+            DynamicJsonDocument errorDocument(512);
+            const DeserializationError parseError = deserializeJson(
+                errorDocument, response);
+            const char* oauthError = parseError ? "" :
+                (errorDocument["error"] | "");
+            if (!strcmp(oauthError, "invalid_grant")) {
+                accessToken_ = "";
+                status_ = "Spotify: reautorize";
+            } else if (!strcmp(oauthError, "invalid_client")) {
+                status_ = "Spotify Client ID invalido";
+            } else {
+                status_ = String("OAuth Spotify HTTP ") + code;
+            }
             return false;
         }
         DynamicJsonDocument document(1536);
         const DeserializationError error = deserializeJson(
-            document, http.getString());
+            document, *http.getStreamPtr());
         http.end();
         if (error || !document["access_token"].is<const char*>()) {
             status_ = "Resposta OAuth invalida";
             return false;
         }
         accessToken_ = document["access_token"].as<String>();
+        const char* rotatedRefreshToken = document["refresh_token"] | "";
+        if (rotatedRefreshToken[0] &&
+            refreshToken_ != rotatedRefreshToken) {
+            refreshToken_ = rotatedRefreshToken;
+            saveRefreshToken();
+        }
         const uint32_t expiresIn = document["expires_in"] | 3600UL;
         tokenExpiresAt_ = millis() + (expiresIn > 60 ? expiresIn - 60 : 1) * 1000UL;
         return true;
+    }
+
+    void loadRefreshToken() {
+        Preferences preferences;
+        if (preferences.begin("madbit_spotify", false)) {
+            const String savedSource = preferences.getString("source", "");
+            const String savedToken = preferences.getString("refresh", "");
+            // A freshly generated credentials header supersedes any token
+            // rotated and persisted by an older authorization.
+            if (savedSource == MADBIT_SPOTIFY_REFRESH_TOKEN && savedToken.length()) {
+                refreshToken_ = savedToken;
+            } else {
+                refreshToken_ = MADBIT_SPOTIFY_REFRESH_TOKEN;
+                preferences.putString("source", MADBIT_SPOTIFY_REFRESH_TOKEN);
+                preferences.putString("refresh", refreshToken_);
+            }
+            preferences.end();
+        } else {
+            refreshToken_ = MADBIT_SPOTIFY_REFRESH_TOKEN;
+        }
+    }
+
+    void saveRefreshToken() {
+        Preferences preferences;
+        if (preferences.begin("madbit_spotify", false)) {
+            preferences.putString("source", MADBIT_SPOTIFY_REFRESH_TOKEN);
+            preferences.putString("refresh", refreshToken_);
+            preferences.end();
+        }
     }
 
     bool fetchPlayback() {
@@ -233,47 +329,80 @@ private:
                 return false;
             }
 
-            DynamicJsonDocument document(8192);
-            const DeserializationError error = deserializeJson(
-                document, http.getString());
-            http.end();
-            if (error) {
-                status_ = "Resposta Spotify invalida";
-                return false;
-            }
-            JsonObject item = document["item"].as<JsonObject>();
-            if (item.isNull()) {
-                clearTrack();
-                status_ = "Nada tocando";
-                return true;
-            }
-
-            const String uri = item["uri"] | "";
-            trackName_ = item["name"] | "Faixa sem titulo";
-            artistName_ = "";
-            JsonArray artists = item["artists"].as<JsonArray>();
-            for (JsonVariant artist : artists) {
-                if (artistName_.length()) artistName_ += ", ";
-                artistName_ += artist["name"] | "";
-            }
-            playing_ = document["is_playing"] | false;
-
-            JsonArray images = item["album"]["images"].as<JsonArray>();
+            String uri;
+            String newTrackName;
+            String newArtistName;
             String imageUrl;
             uint16_t smallestWidth = UINT16_MAX;
-            for (JsonVariant image : images) {
-                const uint16_t width = image["width"] | 0;
-                const String candidate = image["url"] | "";
-                if (candidate.length() && (width < smallestWidth || !imageUrl.length())) {
-                    smallestWidth = width;
-                    imageUrl = candidate;
+            bool newPlaying = false;
+            {
+                StaticJsonDocument<512> filter;
+                filter["is_playing"] = true;
+                filter["item"]["uri"] = true;
+                filter["item"]["name"] = true;
+                filter["item"]["artists"][0]["name"] = true;
+                filter["item"]["album"]["images"][0]["url"] = true;
+                filter["item"]["album"]["images"][0]["width"] = true;
+                DynamicJsonDocument document(2048);
+                const DeserializationError error = deserializeJson(
+                    document, *http.getStreamPtr(),
+                    DeserializationOption::Filter(filter));
+                http.end();
+                if (error) {
+                    status_ = String("Spotify JSON: ") + error.c_str();
+                    return false;
+                }
+                JsonObject item = document["item"].as<JsonObject>();
+                if (item.isNull()) {
+                    clearTrack();
+                    status_ = "Nada tocando";
+                    return true;
+                }
+
+                uri = item["uri"] | "";
+                newTrackName = item["name"] | "Faixa sem titulo";
+                JsonArray artists = item["artists"].as<JsonArray>();
+                for (JsonVariant artist : artists) {
+                    if (newArtistName.length()) newArtistName += ", ";
+                    newArtistName += artist["name"] | "";
+                }
+                newPlaying = document["is_playing"] | false;
+
+                JsonArray images = item["album"]["images"].as<JsonArray>();
+                bool foundSizedImage = false;
+                for (JsonVariant image : images) {
+                    const uint16_t width = image["width"] | 0;
+                    const String candidate = image["url"] | "";
+                    if (!candidate.length()) continue;
+                    if (width && (!foundSizedImage || width < smallestWidth)) {
+                        smallestWidth = width;
+                        imageUrl = candidate;
+                        foundSizedImage = true;
+                    } else if (!imageUrl.length()) {
+                        imageUrl = candidate;
+                    }
                 }
             }
-            if (uri != trackUri_) {
+
+            trackName_ = newTrackName;
+            artistName_ = newArtistName;
+            playing_ = newPlaying;
+            const bool artworkChanged =
+                uri != trackUri_ || imageUrl != artworkUrl_;
+            if (artworkChanged) {
                 trackUri_ = uri;
                 artworkUrl_ = imageUrl;
                 artworkSize_ = 0;
-                if (artworkUrl_.length()) downloadArtwork(artworkUrl_);
+                artworkLastAttempt_ = 0;
+                if (!artworkUrl_.length()) {
+                    Serial.println("[spotify] faixa sem URL de capa");
+                }
+            }
+            if (artworkUrl_.length() && !artworkSize_ &&
+                (!artworkLastAttempt_ ||
+                 millis() - artworkLastAttempt_ >= 30000UL)) {
+                artworkLastAttempt_ = millis();
+                downloadArtwork(artworkUrl_);
             }
             status_ = playing_ ? "Reproduzindo" : "Pausado";
             return true;
@@ -288,6 +417,7 @@ private:
         artistName_ = "";
         artworkUrl_ = "";
         artworkSize_ = 0;
+        artworkLastAttempt_ = 0;
     }
 
     void downloadArtwork(const String& url) {
@@ -296,19 +426,37 @@ private:
         HTTPClient http;
         http.setConnectTimeout(8000);
         http.setTimeout(8000);
-        if (!http.begin(client, url)) return;
+        if (!http.begin(client, url)) {
+            Serial.println("[spotify] falha ao iniciar HTTPS da capa");
+            return;
+        }
         const int code = http.GET();
         const int length = http.getSize();
-        if (code != HTTP_CODE_OK || length <= 0 ||
-            static_cast<size_t>(length) > MAX_ARTWORK_SIZE) {
+        if (code != HTTP_CODE_OK || length == 0 ||
+            (length > 0 && static_cast<size_t>(length) > MAX_ARTWORK_SIZE)) {
+            Serial.printf("[spotify] erro HTTP da capa: status=%d tamanho=%d\n",
+                          code, length);
             http.end();
             return;
         }
-        WiFiClient* stream = http.getStreamPtr();
-        const size_t received = stream->readBytes(
-            reinterpret_cast<char*>(artwork_), static_cast<size_t>(length));
+        ArtworkBufferStream destination(artwork_, MAX_ARTWORK_SIZE);
+        const int streamResult = http.writeToStream(&destination);
         http.end();
-        if (received == static_cast<size_t>(length)) artworkSize_ = received;
+        const size_t received = destination.size();
+        const bool lengthMatches = length < 0 ||
+            received == static_cast<size_t>(length);
+        if (streamResult < 0 || destination.overflowed() ||
+            !received || !lengthMatches) {
+            Serial.printf("[spotify] capa falhou: resultado=%d bytes=%u overflow=%d\n",
+                          streamResult, static_cast<unsigned int>(received),
+                          destination.overflowed());
+            return;
+        }
+        if (received < 3 || artwork_[0] != 0xFF || artwork_[1] != 0xD8) {
+            Serial.println("[spotify] resposta da capa não é JPEG");
+            return;
+        }
+        artworkSize_ = received;
     }
 };
 
