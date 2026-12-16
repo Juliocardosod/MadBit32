@@ -2,6 +2,20 @@
 
 Firmware para o **M5Stack Cardputer V1**, com um buddy de estética DEV/Rock. O projeto reúne expressões e reações, ferramentas de áudio, informações de clima, produtividade e alguns recursos de conectividade.
 
+## Galeria
+
+| Buddy e painel | Previsão do tempo |
+| --- | --- |
+| <img src="assets/screenshots/buddy-painel.jpeg" alt="Tela inicial do Buddy no Cardputer" width="360"> | <img src="assets/screenshots/previsao-do-tempo.jpeg" alt="Previsão do tempo no Cardputer" width="360"> |
+
+| Spotify | Oráculo do Rock |
+| --- | --- |
+| <img src="assets/screenshots/tela-spotify.jpeg" alt="Tela de reprodução do Spotify no Cardputer" width="360"> | <img src="assets/screenshots/oraculo-do-rock.jpeg" alt="Oráculo do Rock no Cardputer" width="360"> |
+
+| Status e XP | Conquistas |
+| --- | --- |
+| <img src="assets/screenshots/status-xp.jpeg" alt="Tela de status e XP do Buddy" width="360"> | <img src="assets/screenshots/conquistas.jpeg" alt="Tela de conquistas do Buddy" width="360"> |
+
 ## Hardware e plataforma
 
 - Placa: M5Stack Cardputer V1, com ESP32-S3 e 8 MB de flash.
@@ -100,7 +114,7 @@ Cada instalação deve usar seu próprio projeto Apps Script, sua chave e seu ar
 
 Se você alterar `Code.gs`, atualize a implantação existente em **Deploy > Manage deployments > Edit** e selecione uma nova versão antes de clicar em **Deploy**. Salvar o código no editor, sozinho, não atualiza a versão publicada do Web App.
 
-`GoogleCalendarCredentials.h` é ignorado pelo Git e incluído no firmware. **Não publique esse arquivo nem distribua um binário compilado com sua chave:** os valores embutidos podem ser extraídos do firmware. O endpoint é acessível pela internet e a chave atua como segredo de acesso; regenere-a se for exposta. A integração não depende do cartão SD.
+`GoogleCalendarCredentials.h` é ignorado pelo Git e incluído no firmware. **Não publique esse arquivo nem distribua um binário compilado com sua chave:** os valores embutidos podem ser extraídos do firmware. O endpoint é acessível pela internet e a chave atua como segredo de acesso. Use uma chave longa, aleatória e exclusiva para cada implantação; ela é enviada como parâmetro de consulta por HTTPS. Regenere-a se for exposta. Como o Web App executa na conta proprietária, conceda acesso somente às agendas que você aceita disponibilizar por esse endpoint. A integração não depende do cartão SD.
 
 #### Diagnóstico da Agenda
 
@@ -196,8 +210,19 @@ Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.
 
 A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação; `0.8.0` adicionou a tela Spotify ao carrossel; `1.0.0` adicionou QR code do repositório, persistência de progresso no microSD e otimizações de tamanho, além de remover as funções BLE não utilizadas; `1.1.0` moveu sincronizações de rede e a busca Wi-Fi para processamento em segundo plano; `1.1.1` reduziu o uso de memória ao processar a resposta de reprodução do Spotify e definiu a face preenchida como padrão. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
+## Forks e contribuições
+
+O projeto foi preparado para forks: você pode criar sua cópia, modificar o código e redistribuí-lo sob os termos da licença MIT. Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para compilar e enviar alterações. Cada PR destinado à `main` precisa atualizar `VERSION` e `CHANGELOG.md`, conforme a validação do repositório.
+
+## Licença
+
+O código e a documentação originais deste repositório são distribuídos sob a licença [MIT](LICENSE). As bibliotecas e outros materiais de terceiros mantêm seus próprios termos; confira os avisos de cada dependência antes de redistribuí-los.
+
 ## Segurança de credenciais
 
 - Não inclua tokens, senhas ou chaves reais em commits, issues, logs ou exemplos.
-- O arquivo local `include/GoogleCalendarCredentials.h` está no `.gitignore`; use o arquivo de exemplo como modelo.
-- Credenciais compiladas no firmware fazem parte do binário e não são adequadas para um firmware público. Gere um binário sem credenciais pessoais antes de distribuir o projeto.
+- Os arquivos locais `include/GoogleCalendarCredentials.h`, `include/SpotifyCredentials.h` e `include/GitHubCredentials.local.h` são ignorados pelo Git; use os exemplos para configuração. Confirme que arquivos de credenciais não foram adicionados ao fork antes de publicar.
+- Credenciais compiladas fazem parte do firmware e podem ser extraídas do binário. Gere firmware sem credenciais pessoais antes de distribuir; cada pessoa deve configurar suas próprias integrações.
+- As senhas de Wi-Fi são armazenadas nas preferências locais do ESP32. Este projeto não configura criptografia de flash/NVS; proteja fisicamente o dispositivo se as credenciais forem sensíveis.
+- As conexões HTTPS de Agenda, Calendário, clima e Spotify validam certificados usando o conjunto de CAs integrado ao ESP32; não desative essa validação para contornar erros de conexão.
+- Veja [SECURITY.md](SECURITY.md) para reportar vulnerabilidades sem publicá-las em uma issue aberta.
