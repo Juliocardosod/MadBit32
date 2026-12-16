@@ -2,6 +2,13 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [1.1.2]
+
+### Segurança
+
+- Ativada a validação de certificados TLS nas consultas de Agenda, Calendário e clima.
+- Documentados licença, contribuições e cuidados com credenciais e reportes de segurança.
+
 ## [1.1.1]
 
 ### Corrigido

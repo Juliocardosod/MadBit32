@@ -174,7 +174,7 @@ private:
         url += key;
 
         WiFiClientSecure client;
-        client.setInsecure();
+        client.useBuiltinCACertBundle();
         HTTPClient http;
         http.setTimeout(10000);
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);

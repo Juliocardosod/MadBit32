@@ -273,7 +273,7 @@ private:
 
     bool requestJson(const String& url, DynamicJsonDocument& document) {
         WiFiClientSecure client;
-        client.setInsecure();
+        client.useBuiltinCACertBundle();
         HTTPClient http;
         http.setConnectTimeout(10000);
         http.setTimeout(10000);
