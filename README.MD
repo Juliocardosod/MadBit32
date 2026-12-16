@@ -2,6 +2,20 @@
 
 Firmware para o **M5Stack Cardputer V1**, com um buddy de estética DEV/Rock. O projeto reúne expressões e reações, ferramentas de áudio, informações de clima, produtividade e alguns recursos de conectividade.
 
+## Galeria
+
+| Buddy e painel | Previsão do tempo |
+| --- | --- |
+| <img src="assets/screenshots/buddy-painel.jpeg" alt="Tela inicial do Buddy no Cardputer" width="360"> | <img src="assets/screenshots/previsao-do-tempo.jpeg" alt="Previsão do tempo no Cardputer" width="360"> |
+
+| Spotify | Oráculo do Rock |
+| --- | --- |
+| <img src="assets/screenshots/tela-spotify.jpeg" alt="Tela de reprodução do Spotify no Cardputer" width="360"> | <img src="assets/screenshots/oraculo-do-rock.jpeg" alt="Oráculo do Rock no Cardputer" width="360"> |
+
+| Status e XP | Conquistas |
+| --- | --- |
+| <img src="assets/screenshots/status-xp.jpeg" alt="Tela de status e XP do Buddy" width="360"> | <img src="assets/screenshots/conquistas.jpeg" alt="Tela de conquistas do Buddy" width="360"> |
+
 ## Hardware e plataforma
 
 - Placa: M5Stack Cardputer V1, com ESP32-S3 e 8 MB de flash.
