@@ -156,9 +156,16 @@ private:
             longitude = -46.6333f;
             return true;
         }
+        String searchName = normalized;
+        const int comma = searchName.lastIndexOf(',');
+        if (comma > 0) {
+            String region = searchName.substring(comma + 1);
+            region.trim();
+            if (region.length() == 2) searchName = searchName.substring(0, comma);
+        }
         DynamicJsonDocument document(1536);
         const String url = "https://geocoding-api.open-meteo.com/v1/search?name=" +
-                           encode(city) + "&count=1&language=pt&format=json";
+                           encode(searchName) + "&count=1&language=pt&format=json";
         if (!getJson(url, document)) return false;
         JsonArray results = document["results"].as<JsonArray>();
         if (results.isNull() || results.size() == 0) {
