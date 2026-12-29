@@ -5,6 +5,7 @@
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include "BuddyStatsStorage.h"
+#include "UiTheme.h"
 
 class SystemSettings {
 public:
@@ -41,6 +42,8 @@ public:
             buddyFilled_ = preferences_.getBool("buddy_fill", true);
         }
         if (buddyColorIndex_ >= BUDDY_COLOR_COUNT) buddyColorIndex_ = 0;
+        buddyFilled_ = true;
+        theme_.begin();
         M5Cardputer.Display.setBrightness(brightness_);
         saveBuddySettingsToSd();
     }
@@ -54,21 +57,16 @@ public:
     }
 
     void draw() const {
-        M5Cardputer.Display.fillScreen(BLACK);
-        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+        theme_.frame("SISTEMA / VISUAL");
         M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.drawString("SISTEMA", 12, 9);
-        M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
         drawRow(0, "Brilho tela: " + String(brightness_) + "/255");
         drawRow(1, "Volume notificacoes: " +
                    String(notificationVolume_) + "%");
         drawRow(2, "Cor do Buddy: " + String(buddyColorName()));
-        drawRow(3, String("Face Buddy: ") +
-                   (buddyFilled_ ? "Preenchida" : "Contorno"));
-        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawString("Cor no corpo; detalhes pretos", 12, 98);
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
+        drawRow(3, String("Tema: ") + theme_.name());
+        M5Cardputer.Display.setTextColor(theme_.secondary(), BLACK);
+        M5Cardputer.Display.drawString("Buddy preenchido / rock + dev", 12, 98);
+        M5Cardputer.Display.setTextColor(theme_.accent(), BLACK);
         M5Cardputer.Display.drawString(";/.: mover ,/: ajustar  `: voltar", 12, 120);
     }
 
@@ -105,10 +103,12 @@ public:
             persistBuddySettings();
             return true;
         }
-        if (selected_ == 3 &&
-            (keyLeft || keyRight || has(keys, ',') || has(keys, '/'))) {
-            buddyFilled_ = !buddyFilled_;
-            persistBuddySettings();
+        if (selected_ == 3 && (keyLeft || has(keys, ','))) {
+            theme_.next(-1);
+            return true;
+        }
+        if (selected_ == 3 && (keyRight || has(keys, '/'))) {
+            theme_.next(1);
             return true;
         }
         if (selected_ == 1 && (keyLeft || has(keys, ',')) &&
@@ -129,6 +129,8 @@ public:
     uint8_t brightness() const { return brightness_; }
     uint8_t notificationVolume() const { return notificationVolume_; }
     bool buddyFilled() const { return buddyFilled_; }
+    UiTheme& theme() { return theme_; }
+    const UiTheme& theme() const { return theme_; }
     uint16_t buddyColor() const {
         return buddyColors()[validBuddyColorIndex()].color;
     }
@@ -140,6 +142,7 @@ private:
     uint8_t notificationVolume_;
     uint8_t buddyColorIndex_;
     bool buddyFilled_;
+    UiTheme theme_;
     BuddyStatsStorage* storage_;
     bool pendingSdSave_;
     uint32_t lastSdSaveAttempt_;

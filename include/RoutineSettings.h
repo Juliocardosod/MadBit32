@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include "UiTheme.h"
 #include <Preferences.h>
 #include "AutomaticRoutineFlags.h"
 
@@ -30,17 +31,13 @@ public:
         return flags_.enabled(routine);
     }
 
-    void draw() const {
-        M5Cardputer.Display.fillScreen(BLACK);
-        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    void draw(const UiTheme& theme) const {
+        theme.frame("ROTINAS AUTOMATICAS");
         M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.drawString("ROTINAS AUTOMATICAS", 12, 9);
-        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.setTextColor(theme.secondary(), BLACK);
         M5Cardputer.Display.drawRightString(
             String(selected_ + 1) + "/" + String(AUTOMATIC_ROUTINE_COUNT),
             228, 9);
-        M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
 
         const uint8_t first = firstVisible();
         for (uint8_t row = 0; row < 5 && first + row < AUTOMATIC_ROUTINE_COUNT;
@@ -49,19 +46,19 @@ public:
                 static_cast<AutomaticRoutine>(first + row);
             const int y = 29 + row * 16;
             const bool selected = routine == selected_;
-            if (selected) {
-                M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 15, 3, YELLOW);
-            }
-            M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
-            M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
-            M5Cardputer.Display.drawString(label(routine), 31, y);
+            const uint16_t fundo = selected ? theme.accent() : theme.panel();
+            M5Cardputer.Display.fillRoundRect(8, y - 2, 224, 15, 5, fundo);
+            if (!selected)
+                M5Cardputer.Display.drawRoundRect(8, y - 2, 224, 15, 5, 0x2945);
+            M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+            M5Cardputer.Display.drawString(label(routine), 16, y + 1);
             M5Cardputer.Display.setTextColor(
-                enabled(routine) ? GREEN : DARKGREY, BLACK);
+                selected ? BLACK : (enabled(routine) ? theme.accent() : DARKGREY), fundo);
             M5Cardputer.Display.drawRightString(
                 enabled(routine) ? "ATIVA" : "DESATIVADA", 222, y);
         }
 
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
+        M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
         M5Cardputer.Display.drawString(";/.: mover  ENTER: alternar", 12, 111);
         M5Cardputer.Display.drawString("`: voltar", 12, 123);
     }

@@ -2,6 +2,21 @@
 
 Este arquivo registra as alterações por versão. Cada PR para `main` deve atualizar `VERSION` e acrescentar sua própria seção aqui.
 
+## [1.2.0]
+
+### Adicionado
+
+- Launcher com Apps, Sistema e Painéis; os apps ficam juntos em uma lista com ícones próprios.
+- Controle infravermelho de TVs e seleção de cidades predefinidas ou personalizadas para o clima.
+- Tela de boot MadBit32 e barra superior com descrição do evento atual ou próximo.
+
+### Melhorado
+
+- Menus e aplicativos padronizados com temas escuros e apresentação inspirada em smartwatch.
+- Monitor de ruído reorganizado para separar estado, leitura, gráfico e contadores.
+- Perfil LG do controle TV atualizado com códigos NEC de 32 bits usados por controles LG comuns.
+- Galeria do README atualizada para as capturas atuais e removidos links para imagens excluídas.
+
 ## [1.1.2]
 
 ### Segurança

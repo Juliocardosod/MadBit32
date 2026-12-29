@@ -7,6 +7,7 @@
 #include <WiFi.h>
 #include <stdio.h>
 #include "WifiNetworkList.h"
+#include "UiTheme.h"
 
 class WifiSettings {
 public:
@@ -34,18 +35,14 @@ public:
         if (networks_.count()) startAutomaticConnection();
     }
 
-    void draw() const {
-        M5Cardputer.Display.fillScreen(BLACK);
-        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
-        M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    void draw(const UiTheme& theme) const {
         const char* title = scanning_ ? "BUSCANDO REDES WI-FI" :
                             connecting_ ? "CONECTANDO AO WI-FI" :
                             passwordPrompt_ ? "SENHA DA REDE" :
                             savedNetworkPicker_ ? "REDES SALVAS" :
                             networkPicker_ ? "ESCOLHER REDE WI-FI" : "REDE WI-FI";
-        M5Cardputer.Display.drawString(title, 12, 9);
-        M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
+        theme.frame(title);
+        M5Cardputer.Display.setTextSize(1);
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
 
         if (scanning_) {
@@ -54,7 +51,7 @@ public:
             for (uint8_t i = 0; i < dots; ++i) progress += '.';
             M5Cardputer.Display.drawCenterString(progress, 120, 57);
             M5Cardputer.Display.drawCenterString("Isso pode levar alguns segundos", 120, 77);
-            M5Cardputer.Display.setTextColor(GREEN, BLACK);
+            M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
             M5Cardputer.Display.drawCenterString("TAB cancela", 120, 117);
             return;
         }
@@ -70,7 +67,7 @@ public:
                 automaticConnection_ ? "Tentativa automatica" :
                     "Aguarde ate 20 segundos", 120, 84);
             if (automaticConnection_) {
-                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
                 M5Cardputer.Display.drawString("TAB cancela", 12, 117);
             }
             return;
@@ -82,7 +79,7 @@ public:
                 ? String("...") + passwordDraft_.substring(passwordDraft_.length() - 30)
                 : passwordDraft_;
             M5Cardputer.Display.drawString(visible + "_", 16, 55);
-            M5Cardputer.Display.setTextColor(GREEN, BLACK);
+            M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
             M5Cardputer.Display.drawString("Senha visivel enquanto digita", 12, 117);
             M5Cardputer.Display.setTextColor(WHITE, BLACK);
             M5Cardputer.Display.drawString("ENTER conecta; BACKSPACE apaga", 12, 94);
@@ -93,23 +90,23 @@ public:
         if (savedNetworkPicker_) {
             if (!networks_.count()) {
                 M5Cardputer.Display.drawCenterString("Nenhuma rede salva", 120, 56);
-                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
                 M5Cardputer.Display.drawCenterString("TAB volta", 120, 117);
                 return;
             }
             for (uint8_t i = 0; i < networks_.count(); ++i) {
-                const int y = 31 + i * 14;
+                const int y = 27 + i * 17;
                 const bool selected = i == selectedSavedNetwork_;
-                if (selected) {
-                    M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 13, 3, YELLOW);
-                }
-                M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
+                const uint16_t fundo = selected ? theme.accent() : theme.panel();
+                M5Cardputer.Display.fillRoundRect(8, y, 224, 15, 5, fundo);
+                if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 15, 5, 0x2945);
+                M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+                String ssid = networks_.ssidAt(i);
+                if (ssid.length() > 28) ssid = ssid.substring(0, 25) + "...";
                 M5Cardputer.Display.drawString(
-                    String(selected ? "> " : "  ") + String(i + 1) + ". " +
-                        String(networks_.ssidAt(i)),
-                    16, y);
+                    String(i + 1) + ". " + ssid, 15, y + 4);
             }
-            M5Cardputer.Display.setTextColor(GREEN, BLACK);
+            M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
             M5Cardputer.Display.drawString("ENTER conecta  R remove  TAB volta", 12, 117);
             return;
         }
@@ -118,30 +115,29 @@ public:
             if (networkCount_ <= 0) {
                 M5Cardputer.Display.drawString(scanFailed_ ? "Falha ao buscar redes" :
                                                "Nenhuma rede encontrada", 16, 42);
-                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
                 M5Cardputer.Display.drawString("ENTER busca novamente", 12, 117);
             } else {
-                const int first = selectedNetwork_ > 6 ? selectedNetwork_ - 6 : 0;
-                for (int row = 0; row < 7 && first + row < networkCount_; ++row) {
+                const int first = min(max(0, selectedNetwork_ - 2),
+                                      max(0, networkCount_ - 5));
+                for (int row = 0; row < 5 && first + row < networkCount_; ++row) {
                     const int index = first + row;
                     const bool selected = index == selectedNetwork_;
-                    const int y = 29 + row * 12;
+                    const int y = 27 + row * 17;
                     String name = WiFi.SSID(index);
                     if (!name.length()) name = "(rede oculta)";
-                    if (name.length() > 23) name = name.substring(0, 20) + "...";
-                    if (selected) {
-                        M5Cardputer.Display.drawRoundRect(10, y - 1, 220, 11, 3, YELLOW);
-                        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-                    } else {
-                        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-                    }
-                    M5Cardputer.Display.drawString(selected ? ">" : " ", 15, y);
-                    M5Cardputer.Display.drawString(name, 29, y);
+                    if (name.length() > 25) name = name.substring(0, 22) + "...";
+                    const uint16_t fundo = selected ? theme.accent() : theme.panel();
+                    M5Cardputer.Display.fillRoundRect(8, y, 224, 15, 5, fundo);
+                    if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 15, 5, 0x2945);
+                    M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+                    M5Cardputer.Display.drawString(name, 15, y + 4);
                     if (WiFi.encryptionType(index) == WIFI_AUTH_OPEN) {
-                        M5Cardputer.Display.drawRightString("aberta", 225, y);
+                        M5Cardputer.Display.setTextColor(selected ? BLACK : theme.accent(), fundo);
+                        M5Cardputer.Display.drawRightString("aberta", 222, y + 4);
                     }
                 }
-                M5Cardputer.Display.setTextColor(GREEN, BLACK);
+                M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
                 M5Cardputer.Display.drawString(";/.: escolhe  ENTER conecta", 12, 117);
             }
             M5Cardputer.Display.setTextColor(WHITE, BLACK);
@@ -149,16 +145,16 @@ public:
             return;
         }
 
-        drawRow(0, "Buscar redes Wi-Fi");
+        drawRow(0, "Buscar redes Wi-Fi", theme);
         drawRow(1, "Redes salvas: " + String(networks_.count()) + "/" +
-                           String(WifiNetworkList::MAX_NETWORKS));
+                           String(WifiNetworkList::MAX_NETWORKS), theme);
         String status = WiFi.status() == WL_CONNECTED
             ? String("conectado: ") + WiFi.SSID() : connectionLabel();
         if (noticeUntil_ && static_cast<int32_t>(noticeUntil_ - millis()) > 0) {
             status = connectionNotice_;
         }
-        drawRow(2, "Status: " + status);
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
+        drawRow(2, "Status: " + status, theme);
+        M5Cardputer.Display.setTextColor(theme.accent(), BLACK);
         M5Cardputer.Display.drawString(";/.: mover ENTER  `: voltar", 12, 117);
     }
 
@@ -340,18 +336,18 @@ private:
         }
     }
 
-    void drawRow(uint8_t row, const String& label) const {
-        String visible = label.length() > 32
-            ? label.substring(0, 29) + "..." : label;
-        const int y = 28 + row * 14;
-        if (selected_ == row) {
-            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 14, 3, YELLOW);
-            M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-            M5Cardputer.Display.drawString(">", 15, y);
-        } else {
-            M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        }
-        M5Cardputer.Display.drawString(visible, 29, y);
+    void drawRow(uint8_t row, const String& label, const UiTheme& theme) const {
+        String visible = label.length() > 34
+            ? label.substring(0, 31) + "..." : label;
+        const int y = 31 + row * 24;
+        const bool selected = selected_ == row;
+        const uint16_t fundo = selected ? theme.accent() : theme.panel();
+        M5Cardputer.Display.fillRoundRect(8, y, 224, 20, 6, fundo);
+        if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 20, 6, 0x2945);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+        M5Cardputer.Display.drawString(visible, 16, y + 6);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : theme.accent(), fundo);
+        M5Cardputer.Display.drawRightString(selected ? ">" : "+", 222, y + 6);
     }
 
     void scanNetworks() {
@@ -362,12 +358,6 @@ private:
         selectedNetwork_ = 0;
         scanFailed_ = false;
         scanning_ = true;
-        M5Cardputer.Display.fillScreen(BLACK);
-        M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.drawCenterString("BUSCANDO REDES WI-FI", 120, 42);
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.drawCenterString("Aguarde alguns segundos", 120, 68);
 
         // O ESP32 pode falhar ao varrer enquanto esta associado ou tentando conectar.
         // Bruce tambem desconecta a STA antes da busca. As credenciais permanecem salvas.

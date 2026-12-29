@@ -4,17 +4,21 @@ Firmware para o **M5Stack Cardputer V1**, com um buddy de estética DEV/Rock. O 
 
 ## Galeria
 
-| Buddy e painel | Previsão do tempo |
+| Tela inicial | Previsão do tempo |
 | --- | --- |
-| <img src="assets/screenshots/buddy-painel.jpeg" alt="Tela inicial do Buddy no Cardputer" width="360"> | <img src="assets/screenshots/previsao-do-tempo.jpeg" alt="Previsão do tempo no Cardputer" width="360"> |
+| <img src="assets/screenshots/BUDDY.jpeg" alt="Tela inicial MadBit32 com Buddy, clima e próximo evento" width="360"> | <img src="assets/screenshots/clima.jpeg" alt="Previsão do tempo atual e para cinco dias" width="360"> |
 
-| Spotify | Oráculo do Rock |
+| Spotify | Calendário |
 | --- | --- |
-| <img src="assets/screenshots/tela-spotify.jpeg" alt="Tela de reprodução do Spotify no Cardputer" width="360"> | <img src="assets/screenshots/oraculo-do-rock.jpeg" alt="Oráculo do Rock no Cardputer" width="360"> |
+| <img src="assets/screenshots/tela-spotify.jpeg" alt="Tela de reprodução do Spotify" width="360"> | <img src="assets/screenshots/calendario.jpeg" alt="Calendário mensal no Cardputer" width="360"> |
 
-| Status e XP | Conquistas |
+| Pomodoro | Afinador |
 | --- | --- |
-| <img src="assets/screenshots/status-xp.jpeg" alt="Tela de status e XP do Buddy" width="360"> | <img src="assets/screenshots/conquistas.jpeg" alt="Tela de conquistas do Buddy" width="360"> |
+| <img src="assets/screenshots/Pomodoro.jpeg" alt="Aplicativo Pomodoro Brutal" width="360"> | <img src="assets/screenshots/afinador.jpeg" alt="Afinador cromático" width="360"> |
+
+| Oráculo do Rock | Conquistas |
+| --- | --- |
+| <img src="assets/screenshots/Oraculo.jpeg" alt="Aplicativo Oráculo do Rock" width="360"> | <img src="assets/screenshots/status-xp.jpeg" alt="Conquistas e progresso do Buddy" width="360"> |
 
 ## Hardware e plataforma
 
@@ -44,6 +48,7 @@ O alvo de compilação está configurado em `platformio.ini` como `m5stack-cardp
    ```
 
    O arquivo gerado fica em `.pio/build/esp32s3/firmware.bin`.
+   O script de pós-build interrompe a compilação se o binário atingir 2.000.000 bytes, para manter espaço para uso com o M5Launcher.
 
 4. Para gravar, conecte o Cardputer por USB e execute:
 
@@ -66,20 +71,24 @@ O projeto usa o alvo PlatformIO `esp32s3`, placa `m5stack-cardputer`, framework 
 - Controles de rotinas em **Menu > Configurações > Rotinas** para ativar/desativar reações a ruído, avisos de clima e Agenda, saudações por horário, alertas de conexão, comportamento ocioso do Buddy e avisos de bateria. As preferências ficam salvas no dispositivo.
 - Frases DEV/Rock e sons curtos de notificação. A captura do microfone é suspensa enquanto o som é reproduzido.
 - Cor do Buddy configurável no menu.
-- Em **Menu > Configurações > Sistema**, alterne entre os estilos **Preenchido** e **Contorno**. O modo preenchido usa a cor escolhida para o corpo e mantém contornos e detalhes em preto; preenchido é o padrão.
-- Carrossel horizontal com cinco telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje, Spotify e tarefas. As telas de tarefas, eventos e Spotify não aparecem mais no menu.
-- Previsão do tempo em tela própria: condições atuais em destaque e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
-- Aplicativo **Calendário** entre os primeiros itens do menu, com navegação por mês, dia e semana; os dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
+- Launcher organizado em **Apps**, **Sistema** e **Painéis**. A lista Apps abre todos os aplicativos diretamente, com ícones próprios e seleção rolável.
+- Interface escura padronizada com aparência de smartwatch e quatro temas rápidos: Rock/Verde, Cyber/Ciano, Ember/Laranja e Forest/Lima. A face do Buddy fica preenchida.
+- Carrossel horizontal com cinco telas, nesta ordem: Buddy, previsão do tempo, eventos de hoje, Spotify e tarefas. Eventos e Spotify também estão em **Painéis**; tarefas e Spotify também aparecem na lista **Apps**.
+- Previsão do tempo em tela própria: condições atuais em destaque, animações simples para chuva e neve e máximas/mínimas para cinco dias. O Buddy não aparece nessa tela.
+- Aplicativo **Calendário** em **Apps**, com navegação por mês, dia e semana; dias com eventos recebem um marcador e `ENTER` abre os eventos da data selecionada.
+- Próximo evento (ou evento em andamento) visível no centro da barra superior da tela inicial.
+- Tela de boot MadBit32 com waveform e progresso de inicialização.
 
 ### Áudio e produtividade
 
-- Monitor de ruído pelo microfone integrado, com classificação de silêncio e barulho e reações locais. Não grava áudio.
+- Monitor de ruído pelo microfone integrado, com classificação de silêncio e barulho, gráfico de nível e reações locais. Não grava áudio.
 - A classificação usa histerese: considera silêncio até 1/4 do nível RMS de referência e entra em barulho a partir de 2/4; duas leituras consecutivas confirmam a mudança.
 - Afinador cromático monofônico. Ao usá-lo, o monitor de ruído pausa para liberar o microfone.
 - Pomodoro Brutal com ciclos de foco de 25 minutos e pausa de 5 minutos.
 - Oráculo do Rock, lista de tarefas com até 20 itens e rolagem, eventos de hoje e QR code do repositório GitHub.
+- Controle infravermelho para TVs Samsung, LG, Sony, Philips e Panasonic. O perfil LG usa códigos NEC de 32 bits comuns a muitos controles da marca.
 - Tela Spotify no carrossel com faixa atual, artista, capa e controles pela Web API. Requer Spotify Premium e um dispositivo ativo no Spotify Connect para controlar a reprodução.
-- Na tela inicial, artista e faixa alternam com frases musicais e eventos da Agenda; a música aparece com maior frequência e tem prioridade sobre o texto dos eventos. Cada nova faixa em reprodução provoca uma reação musical do Buddy.
+- Na tela inicial, artista e faixa alternam com frases musicais. O título do evento fica na barra superior; cada nova faixa em reprodução provoca uma reação musical do Buddy.
 - Tela de status com diagnóstico do dispositivo e versão do firmware, nível e XP, métricas por ação e conquistas. O XP pode vir de carinho, ciclos Pomodoro concluídos, tarefas concluídas, notas acertadas no afinador e faixas Spotify novas em reprodução, com recompensa musical de 2 XP e intervalo de dez minutos.
 - XP, nível, contagens por ação e conquistas são gravados no cartão microSD em `/MadBit32/buddy_stats.json`. O arquivo inclui uma assinatura HMAC-SHA256 com chave fixa no firmware, então a validação continua funcionando se a NVS for apagada. Alterações manuais no arquivo são rejeitadas e o firmware usa o progresso da NVS como fallback. Isso só dificulta adulterações casuais: como a chave acompanha o firmware, alguém com acesso ao código/binário pode extraí-la e recalcular a assinatura. A cor e o estilo da face do Buddy também são copiados para `/MadBit32/buddy_settings.json` e restaurados se as respectivas preferências da NVS não existirem. A montagem reconhece volumes FAT32 em partições GPT sem alterar a tabela do cartão. Insira um cartão microSD para manter o progresso e essas preferências quando a memória interna for apagada.
 - A lista de tarefas e seu estado concluído são mantidos na NVS e também em `/MadBit32/buddy_tasks.json`; se as tarefas não estiverem na NVS, o firmware restaura a cópia do cartão.
@@ -88,11 +97,13 @@ O projeto usa o alvo PlatformIO `esp32s3`, placa `m5stack-cardputer`, framework 
 
 ### Clima
 
-O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem chave de API. Configure a cidade em **Menu > Configurações > Aplicativos > Clima**; o padrão é São Paulo, SP. Ative ou desative as consultas automáticas e os avisos em **Configurações > Rotinas > Avisos de clima**. A tela de previsão ainda pode ser aberta manualmente quando a rotina está desligada. Com a rotina ativa e Wi-Fi conectado, o firmware busca as condições atuais e a previsão diária de cinco dias, atualizando os dados a cada 15 minutos. A tela principal também mostra a temperatura e o ícone do clima.
+O clima usa os serviços gratuitos da [Open-Meteo](https://open-meteo.com/), sem chave de API. Em **Menu > Configurações > Aplicativos > Clima**, escolha uma das dez cidades brasileiras ou digite uma cidade personalizada; o padrão é São Paulo, SP. Ative ou desative as consultas automáticas e os avisos em **Configurações > Rotinas > Avisos de clima**. A tela de previsão ainda pode ser aberta manualmente quando a rotina está desligada. Com a rotina ativa e Wi-Fi conectado, o firmware busca as condições atuais e a previsão diária de cinco dias, atualizando os dados a cada 15 minutos. A tela principal também mostra a temperatura e o ícone do clima.
 
 ### Wi-Fi e preferências do dispositivo
 
-Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. A busca ocorre em segundo plano; enquanto os resultados chegam, o loop principal continua processando a interface. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, cor do Buddy e face preenchida/contorno; brilho e volume ficam na NVS, enquanto cor e face também têm cópia no microSD. O LED RGB fica apagado fora do afinador e indica a afinação com brilho máximo; enquanto o afinador estiver aberto, o backlight também sobe ao máximo e volta ao valor configurado ao sair. No Cardputer v1.1, a placa pode não alimentar corretamente o LED RGB quando o backlight está abaixo de 100%. O Buddy pode usar nove cores: verde, ciano, amarelo, branco, azul, roxo, rosa, laranja e vermelho.
+Em **Menu > Configurações > Rede**, busque as redes próximas, escolha uma e digite a senha. A busca ocorre em segundo plano; enquanto os resultados chegam, o loop principal continua processando a interface. O firmware guarda até cinco perfis nas preferências locais do ESP32 (NVS); ao iniciar, tenta as redes salvas na ordem exibida até encontrar uma disponível e volta a tentar periodicamente se perder a conexão. Uma rede adicionada ou conectada manualmente passa para o início da lista. Em **Redes salvas**, `ENTER` conecta e `R` remove um perfil. Se os cinco espaços estiverem ocupados, remova um perfil antes de salvar outra rede. As credenciais antigas de uma única rede são migradas para a lista na primeira inicialização desta versão. A senha aparece na tela enquanto é digitada. Em **Menu > Configurações > Sistema**, ajuste brilho, volume, cor do Buddy e tema. Os temas Rock/Verde, Cyber/Ciano, Ember/Laranja e Forest/Lima mantêm o fundo escuro; a face do Buddy fica sempre preenchida. Brilho, volume e tema ficam na NVS; a cor do Buddy também tem cópia no microSD. O LED RGB fica apagado fora do afinador e indica a afinação com brilho máximo; enquanto o afinador estiver aberto, o backlight também sobe ao máximo e volta ao valor configurado ao sair. No Cardputer v1.1, a placa pode não alimentar corretamente o LED RGB quando o backlight está abaixo de 100%. O Buddy pode usar nove cores: verde, ciano, amarelo, branco, azul, roxo, rosa, laranja e vermelho.
+
+O **Controle remoto TV** usa o emissor infravermelho integrado do Cardputer. Escolha Samsung, LG, Sony, Philips ou Panasonic com `;`/`.`; use `,`/`/` para selecionar Power, volume, mute ou input e `ENTER` para enviar. Para LG, o firmware envia códigos NEC de 32 bits usados por muitos controles da marca; alguns modelos podem exigir códigos próprios.
 
 ### Google Agenda
 
@@ -173,6 +184,7 @@ Apps recém-criados ficam em modo de desenvolvimento: atualmente o proprietário
 | `ENTER` na tela Spotify | Play / pause |
 | `;` / `.` na tela Spotify | Faixa anterior / próxima |
 | `R` na tela Spotify | Atualizar a faixa atual |
+| Controle remoto TV | `;` / `.` escolhem marca; `,` / `/` escolhem comando; `ENTER` envia IR |
 | `ESC` ou tecla `` ` `` | Voltar |
 | `S` ou `TAB` | Abrir o status |
 | Botão lateral G0 | Fazer carinho; pressão longa ou toque duplo intensifica a reação |
@@ -195,12 +207,12 @@ include/routines/  Rotina de ruído e classificação do microfone
 scripts/           Integração da versão VERSION ao build do PlatformIO
 src/main.cpp       Inicialização, navegação e integração das telas
 test_host/         Testes de lógica que podem rodar no computador
-assets/            Imagens de referência das expressões
+assets/            Expressões do Buddy e capturas das telas do dispositivo
 ```
 
 ## Versões, changelog e Releases
 
-O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` deve avançar a versão e acrescentar uma seção correspondente em `CHANGELOG.md`**; o check “Versão e changelog / validar” confere os dois requisitos.
+O arquivo `VERSION` é a versão SemVer vigente; esta branch prepara a versão **1.2.0**. **Cada PR destinado à `main` deve avançar a versão e acrescentar uma seção correspondente em `CHANGELOG.md`**; o check “Versão e changelog / validar” confere os dois requisitos.
 
 - Correção ou documentação: incremento `patch` (por exemplo, `0.1.0` → `0.1.1`).
 - Funcionalidade compatível: incremento `minor` (por exemplo, `0.1.0` → `0.2.0`).
@@ -208,7 +220,7 @@ O arquivo `VERSION` é a versão SemVer vigente. **Cada PR destinado à `main` d
 
 Quando a mudança de `VERSION` chega à `main`, o GitHub Actions cria a tag `vX.Y.Z` e uma GitHub Release com notas geradas a partir dos PRs. Esta etapa publica a versão e suas notas; **não anexa um binário do firmware**. Para impedir merges sem a validação, configure as regras da branch `main` para exigir o check “Versão e changelog / validar”.
 
-A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor para selecionar as reações do Buddy a foco, ruído, conectividade, clima, Agenda e afinação; `0.8.0` adicionou a tela Spotify ao carrossel; `1.0.0` adicionou QR code do repositório, persistência de progresso no microSD e otimizações de tamanho, além de remover as funções BLE não utilizadas; `1.1.0` moveu sincronizações de rede e a busca Wi-Fi para processamento em segundo plano; `1.1.1` reduziu o uso de memória ao processar a resposta de reprodução do Spotify e definiu a face preenchida como padrão. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
+A versão `0.1.0` foi a primeira Release gerenciada, com a tela de previsão do tempo. A versão `0.2.0` adicionou o carrossel de tarefas e eventos de hoje; a `0.3.0` trouxe o aplicativo Calendário; a `0.4.0`, o gerenciamento de várias redes Wi-Fi; a `0.5.0`, os controles centralizados de rotinas; a `0.5.1` e `0.5.2`, melhorias no afinador e na aparência do Buddy; a `0.6.0`, eventos de agendas compartilhadas; e a `0.7.0`, a serial USB durante o uso normal. A versão `0.7.1` adicionou um controlador determinístico de humor; `0.8.0` adicionou a tela Spotify ao carrossel; `1.0.0` adicionou QR code e persistência de progresso no microSD; `1.1.0` moveu sincronizações de rede para processamento em segundo plano; `1.1.1` reduziu o uso de memória do Spotify e definiu a face preenchida como padrão; `1.1.2` ativou a validação TLS; e `1.2.0` atualiza o launcher, a interface dos apps, os temas, o controle infravermelho e a experiência de boot. As PRs anteriores à `0.1.0` estão registradas no changelog como histórico sem tags ou Releases.
 
 ## Forks e contribuições
 

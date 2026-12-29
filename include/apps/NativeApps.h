@@ -12,6 +12,13 @@
 
 namespace NativeApps {
 
+static uint16_t uiAccent = 0x4F5B;
+static uint16_t uiSecondary = 0xF28C;
+static uint16_t uiPanel = 0x1083;
+inline void setTheme(uint16_t accent, uint16_t secondary, uint16_t panel) {
+    uiAccent = accent; uiSecondary = secondary; uiPanel = panel;
+}
+
 enum { FOCUS_MS = 25UL * 60UL * 1000UL, BREAK_MS = 5UL * 60UL * 1000UL };
 enum { MAX_TASKS = BUDDY_TASKS_MAX, VISIBLE_TASKS = 5 };
 
@@ -24,6 +31,7 @@ struct PomodoroState {
 };
 
 static PomodoroState pomodoro = {false, false, 0, FOCUS_MS, 0};
+static bool pomodoroFrameReady = false;
 inline uint32_t pomodoroCompletions() { return pomodoro.completedFocusSessions; }
 inline bool pomodoroFocusActive() {
     return pomodoro.running && !pomodoro.onBreak;
@@ -43,6 +51,7 @@ inline bool tunerHasSignal(uint32_t now) {
 inline int tunerCents() { return tunerLastCents; }
 static uint8_t tunerStableInTuneCount = 0;
 static bool tunerSuccessAnnounced = false;
+static bool tunerSignalLost = false;
 static String tunerCurrentNote;
 static const uint32_t TUNER_SAMPLE_RATE = 16000;
 static const size_t TUNER_SAMPLE_COUNT = 2048;
@@ -72,21 +81,21 @@ static const char* const oracleAnswers[] = {
 
 inline void frame(const char* title) {
     M5Cardputer.Display.fillScreen(BLACK);
-    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawString(title, 12, 9);
-    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
+    M5Cardputer.Display.fillRoundRect(8, 7, 3, 10, 1, uiAccent);
+    M5Cardputer.Display.drawString(title, 17, 8);
+    M5Cardputer.Display.drawFastHLine(8, 22, 224, 0x2945);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
 }
 
 inline void footer(const char* text) {
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
     M5Cardputer.Display.drawString(text, 12, 117);
 }
 
 inline void drawPanelFooter(const char* text) {
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
     M5Cardputer.Display.drawString(text, 12, 124);
 }
 
@@ -118,14 +127,28 @@ inline void drawPomodoro(uint32_t now) {
     snprintf(timer, sizeof(timer), "%02lu:%02lu",
              static_cast<unsigned long>(seconds / 60UL),
              static_cast<unsigned long>(seconds % 60UL));
-    frame("POMODORO BRUTAL");
-    M5Cardputer.Display.setTextColor(pomodoro.onBreak ? CYAN : WHITE, BLACK);
+    if (!pomodoroFrameReady) {
+        frame("POMODORO BRUTAL");
+        pomodoroFrameReady = true;
+    } else {
+        M5Cardputer.Display.fillRect(8, 28, 224, 87, BLACK);
+    }
+    M5Cardputer.Display.fillRoundRect(16, 30, 208, 65, 10, uiPanel);
+    M5Cardputer.Display.drawRoundRect(16, 30, 208, 65, 10, 0x2945);
+    M5Cardputer.Display.setTextColor(uiAccent, uiPanel);
+    M5Cardputer.Display.drawCenterString(pomodoro.onBreak ? "PAUSA" : "FOCO", 120, 36);
+    M5Cardputer.Display.setTextColor(pomodoro.onBreak ? uiSecondary : WHITE, uiPanel);
     M5Cardputer.Display.setTextSize(3);
-    M5Cardputer.Display.drawCenterString(timer, 120, 43);
+    M5Cardputer.Display.drawCenterString(timer, 120, 49);
     M5Cardputer.Display.setTextSize(1);
+    const uint32_t duration = pomodoro.onBreak ? BREAK_MS : FOCUS_MS;
+    const uint32_t elapsed = left < duration ? duration - left : 0;
+    M5Cardputer.Display.fillRoundRect(31, 84, 178, 5, 2, 0x2945);
+    M5Cardputer.Display.fillRoundRect(31, 84,
+        static_cast<int>(elapsed * 178UL / duration), 5, 2, uiAccent);
     M5Cardputer.Display.drawCenterString(
-        pomodoro.onBreak ? "PAUSA. Ate o amplificador respira." : "FOCO. O riff pode esperar.",
-        120, 83);
+        pomodoro.onBreak ? "Respira. Depois volta ao riff." : "O riff pode esperar.",
+        120, 103);
     footer(pomodoro.running ? "P: pausar R: reiniciar `: sair"
                             : "ENTER: iniciar R: reiniciar `: sair");
 }
@@ -161,20 +184,49 @@ inline void pomodoroKey(const char* event, uint32_t now) {
 }
 
 inline void beginPomodoro(uint32_t now) {
+    (void)now;
     pomodoro.onBreak = false;
     pomodoro.running = false;
     pomodoro.remaining = FOCUS_MS;
-    drawPomodoro(now);
+    pomodoroFrameReady = false;
+}
+
+inline void drawOracleAnswer() {
+    const uint8_t count = sizeof(oracleAnswers) / sizeof(oracleAnswers[0]);
+    M5Cardputer.Display.fillRoundRect(81, 29, 151, 70, 9, uiPanel);
+    M5Cardputer.Display.drawRoundRect(81, 29, 151, 70, 9, 0x2945);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(uiSecondary, BLACK);
+    M5Cardputer.Display.drawString(
+        "RESPOSTA " + String(oracleLast + 1) + "/" + String(count), 91, 37);
+    String answer = oracleAnswers[oracleLast];
+    int split = answer.length() > 21 ? answer.lastIndexOf(' ', 21) : -1;
+    if (split <= 0) split = answer.length();
+    String first = answer.substring(0, split);
+    first.trim();
+    String second = split < answer.length() ? answer.substring(split + 1) : "";
+    second.trim();
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawString(first, 91, 53);
+    M5Cardputer.Display.drawString(second, 91, 68);
 }
 
 inline void drawOracle() {
     frame("ORACULO DO ROCK");
-    M5Cardputer.Display.setTextSize(2);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawCenterString("Consulte o riff", 120, 34);
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(oracleAnswers[oracleLast], 120, 68);
+    M5Cardputer.Display.fillRoundRect(8, 29, 65, 70, 9, uiPanel);
+    M5Cardputer.Display.drawRoundRect(8, 29, 65, 70, 9, 0x2945);
+    const int cx = 40, cy = 63;
+    M5Cardputer.Display.fillCircle(cx, cy, 25, 0x18E3);
+    M5Cardputer.Display.drawCircle(cx, cy, 25, uiSecondary);
+    M5Cardputer.Display.drawCircle(cx, cy, 20, 0x39E7);
+    M5Cardputer.Display.drawCircle(cx, cy, 14, 0x18E3);
+    M5Cardputer.Display.drawCircle(cx, cy, 8, uiAccent);
+    M5Cardputer.Display.fillCircle(cx, cy, 3, uiPanel);
+    M5Cardputer.Display.drawLine(58, 37, 46, 55, uiSecondary);
+    M5Cardputer.Display.fillCircle(58, 37, 3, uiAccent);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString("SIDE B", cx, 88);
+    drawOracleAnswer();
     footer("ENTER: outra resposta  `: sair");
 }
 
@@ -183,7 +235,6 @@ inline void beginOracle() {
     uint8_t next = static_cast<uint8_t>(random(count));
     if (count > 1 && next == oracleLast) next = (next + 1) % count;
     oracleLast = next;
-    drawOracle();
 }
 
 inline void nextOracle() {
@@ -191,8 +242,10 @@ inline void nextOracle() {
     uint8_t next = static_cast<uint8_t>(random(count - 1));
     if (oracleLast != 255 && next >= oracleLast) ++next;
     oracleLast = next;
-    drawOracle();
+    drawOracleAnswer();
 }
+
+inline void drawTuner();
 
 inline void tunerBegin() {
     M5Cardputer.Speaker.end();
@@ -205,14 +258,8 @@ inline void tunerBegin() {
     tunerLastSignalAt = 0;
     tunerStableInTuneCount = 0;
     tunerSuccessAnnounced = false;
+    tunerSignalLost = false;
     tunerCurrentNote = "";
-    frame("AFINADOR");
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        tunerReady ? "Toque uma corda perto do microfone" : "Microfone indisponivel",
-        120, 43);
-    footer("`: sair");
 }
 
 inline void tunerEnd() {
@@ -221,50 +268,86 @@ inline void tunerEnd() {
     tunerSamplePending = false;
 }
 
+inline void drawTunerIdlePanel() {
+    M5Cardputer.Display.fillRoundRect(8, 29, 224, 70, 10, uiPanel);
+    M5Cardputer.Display.drawRoundRect(8, 29, 224, 70, 10, 0x2945);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
+    M5Cardputer.Display.drawCenterString(tunerReady ? "OUVINDO" : "MICROFONE OFF", 120, 37);
+    M5Cardputer.Display.setTextSize(3);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString("---", 120, 49);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawCenterString(
+        tunerReady ? "Toque uma corda" : "Verifique a captura de audio", 120, 82);
+}
+
 inline void drawTuner() {
     frame("AFINADOR");
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        tunerReady ? "Toque uma corda perto do microfone" : "Microfone indisponivel",
-        120, 43);
+    drawTunerIdlePanel();
     footer("`: sair");
 }
 
-inline void drawTunerReading(const char* note, int cents, float frequency) {
-    char line[40];
-    snprintf(line, sizeof(line), "%s %+d cents", note, cents);
-    M5Cardputer.Display.drawRoundRect(10, 29, 220, 29, 4, YELLOW);
-    M5Cardputer.Display.setTextSize(2);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawCenterString(line, 120, 37);
-
-    snprintf(line, sizeof(line), "%.1f Hz", frequency);
-    M5Cardputer.Display.setTextColor(CYAN, BLACK);
-    M5Cardputer.Display.drawCenterString(line, 120, 65);
+inline void drawTunerGauge(int cents) {
+    M5Cardputer.Display.fillRect(20, 68, 200, 31, uiPanel);
+    M5Cardputer.Display.fillRoundRect(31, 76, 178, 6, 3, 0x2945);
+    M5Cardputer.Display.fillRoundRect(116, 74, 8, 10, 3, uiAccent);
+    for (int tick = -4; tick <= 4; ++tick) {
+        const int x = 120 + tick * 19;
+        M5Cardputer.Display.drawFastVLine(x, 86, tick == 0 ? 5 : 3,
+                                           tick == 0 ? uiAccent : DARKGREY);
+    }
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString("-50", 26, 91);
+    M5Cardputer.Display.drawCenterString("0", 120, 91);
+    M5Cardputer.Display.drawRightString("+50", 214, 91);
+    const int boundedCents = constrain(cents, -50, 50);
+    const int needleX = 120 + boundedCents * 77 / 50;
+    const uint16_t needleColor = abs(cents) <= 5 ? uiAccent : uiSecondary;
+    M5Cardputer.Display.drawFastVLine(needleX, 72, 13, needleColor);
+    M5Cardputer.Display.fillCircle(needleX, 72, 3, needleColor);
     M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
+}
+
+inline void drawTunerFrequency(float frequency) {
+    char freq[20];
+    snprintf(freq, sizeof(freq), "%.1f Hz", frequency);
+    M5Cardputer.Display.fillRect(164, 34, 59, 22, uiPanel);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(freq, 218, 43);
+}
+
+inline void drawTunerReading(const char* note, int cents, float frequency) {
+    M5Cardputer.Display.fillRoundRect(8, 29, 224, 70, 10, uiPanel);
+    M5Cardputer.Display.drawRoundRect(8, 29, 224, 70, 10, 0x2945);
+    M5Cardputer.Display.setTextColor(uiSecondary, BLACK);
+    M5Cardputer.Display.drawString("NOTA", 20, 37);
+    M5Cardputer.Display.setTextSize(3);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
+    M5Cardputer.Display.drawCenterString(note, 120, 37);
+    M5Cardputer.Display.setTextSize(1);
+    drawTunerFrequency(frequency);
+    drawTunerGauge(cents);
 }
 
 inline void processTunerSamples(uint32_t now) {
     const float detectedFrequency = PitchDetector::detectFrequency(
         tunerSamples, TUNER_SAMPLE_COUNT, TUNER_SAMPLE_RATE);
-    frame("AFINADOR");
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (detectedFrequency < 1.0f) {
         tunerStableInTuneCount = 0;
         if (tunerLastSignalAt && now - tunerLastSignalAt >= 2000UL) {
             tunerSuccessAnnounced = false;
         }
-        M5Cardputer.Display.setTextSize(1);
-        if (tunerCurrentNote.length()) {
-            drawTunerReading(tunerCurrentNote.c_str(), tunerLastCents,
-                             tunerFrequency);
-            M5Cardputer.Display.drawCenterString("Sem sinal - ultima nota", 120, 91);
-        } else {
-            M5Cardputer.Display.drawCenterString("Aguardando som...", 120, 55);
+        if (tunerCurrentNote.length() && !tunerSignalLost) {
+            tunerSignalLost = true;
+            drawTunerGauge(tunerLastCents);
+            M5Cardputer.Display.fillRect(8, 101, 224, 15, BLACK);
+            M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+            M5Cardputer.Display.drawCenterString("Sem sinal - ultima nota", 120, 106);
         }
     } else {
+        tunerSignalLost = false;
         tunerFrequency = detectedFrequency;
         int cents = 0;
         int octave = 0;
@@ -273,7 +356,8 @@ inline void processTunerSamples(uint32_t now) {
         tunerLastSignalAt = now;
         char noteWithOctave[8];
         snprintf(noteWithOctave, sizeof(noteWithOctave), "%s%d", note, octave);
-        if (tunerCurrentNote != noteWithOctave) {
+        const bool noteChanged = tunerCurrentNote != noteWithOctave;
+        if (noteChanged) {
             tunerCurrentNote = noteWithOctave;
             tunerStableInTuneCount = 0;
             tunerSuccessAnnounced = false;
@@ -289,10 +373,16 @@ inline void processTunerSamples(uint32_t now) {
             if (abs(cents) > 8) tunerSuccessAnnounced = false;
         }
         tunerLastCents = cents;
-        drawTunerReading(tunerCurrentNote.c_str(), cents, tunerFrequency);
+        if (noteChanged) drawTunerReading(tunerCurrentNote.c_str(), cents, tunerFrequency);
+        else {
+            drawTunerFrequency(tunerFrequency);
+            drawTunerGauge(cents);
+        }
+        M5Cardputer.Display.fillRect(8, 101, 224, 15, BLACK);
+        M5Cardputer.Display.setTextColor(abs(cents) <= 5 ? uiAccent : uiSecondary, BLACK);
         M5Cardputer.Display.drawCenterString(
-            cents < -5 ? "Afine para cima" : cents > 5 ? "Afine para baixo" : "Afinada",
-            120, 91);
+            cents < -5 ? "SUBA A AFINACAO" : cents > 5 ? "ABAIXE A AFINACAO" : "AFINADA",
+            120, 106);
     }
     footer("`: sair");
 }
@@ -313,43 +403,67 @@ inline void tunerUpdate(uint32_t now) {
         tunerSamples, TUNER_SAMPLE_COUNT);
 }
 
+static bool noiseMonitorFrameReady = false;
+static uint8_t noiseLevelHistory[18] = {};
+static uint8_t noiseHistoryPosition = 0;
+inline void resetNoiseMonitorFrame() {
+    noiseMonitorFrameReady = false;
+    noiseHistoryPosition = 0;
+    memset(noiseLevelHistory, 0, sizeof(noiseLevelHistory));
+}
+
 inline void drawNoiseMonitor(uint16_t rms, bool micReady,
                              bool noiseStateKnown, bool noiseDetected,
                              uint32_t capturedSamples,
                              uint16_t failedSamples) {
-    frame("MONITOR DE RUIDO");
+    if (!noiseMonitorFrameReady) {
+        frame("MONITOR DE RUIDO");
+        M5Cardputer.Display.fillRoundRect(8, 29, 224, 82, 9, uiPanel);
+        M5Cardputer.Display.drawRoundRect(8, 29, 224, 82, 9, 0x2945);
+        noiseMonitorFrameReady = true;
+    }
     if (!micReady) {
-        M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-        M5Cardputer.Display.drawCenterString("Microfone indisponivel", 120, 52);
-        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawCenterString(
-            "Amostras " + String(capturedSamples) +
-                "  falhas " + String(failedSamples), 120, 75);
-        footer("Reconectando  `: voltar");
+        M5Cardputer.Display.fillRect(14, 35, 212, 72, uiPanel);
+        footer("`: voltar");
         return;
     }
     const uint8_t level = static_cast<uint8_t>(min(100UL,
         static_cast<unsigned long>(rms) * 100UL /
             SOUND_LEVEL_RMS_REFERENCE));
+    noiseLevelHistory[noiseHistoryPosition] = level;
+    noiseHistoryPosition = (noiseHistoryPosition + 1) %
+        (sizeof(noiseLevelHistory) / sizeof(noiseLevelHistory[0]));
     const char* label = !noiseStateKnown ? "ANALISANDO" :
-                        noiseDetected ? "BARULHENTO" : "SILENCIO";
-    const uint16_t color = !noiseStateKnown ? YELLOW :
-                           noiseDetected ? RED : GREEN;
+                        noiseDetected ? "BARULHO" : "SILENCIO";
+    const uint16_t color = !noiseStateKnown ? uiSecondary :
+                           noiseDetected ? uiSecondary : uiAccent;
+
+    M5Cardputer.Display.fillRoundRect(16, 35, 208, 18, 6, color);
+    M5Cardputer.Display.setTextColor(BLACK, color);
+    M5Cardputer.Display.drawCenterString(label, 120, 40);
+
+    M5Cardputer.Display.fillRoundRect(16, 57, 77, 35, 6, uiPanel);
+    M5Cardputer.Display.fillRoundRect(99, 57, 121, 35, 6, uiPanel);
+    M5Cardputer.Display.setTextSize(2);
     M5Cardputer.Display.setTextColor(color, BLACK);
-    M5Cardputer.Display.drawCenterString(label, 120, 33);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        "RMS " + String(rms) + "   nivel " + String(level) + "%", 120, 49);
-    M5Cardputer.Display.drawRect(25, 69, 190, 14, DARKGREY);
-    M5Cardputer.Display.fillRect(27, 71, (186 * level) / 100, 10, color);
-    for (uint8_t segmento = 1; segmento < 4; ++segmento) {
-        const int x = 27 + (186 * segmento) / 4;
-        M5Cardputer.Display.drawFastVLine(x, 71, 10, BLACK);
-    }
+    M5Cardputer.Display.drawString(String(level) + "%", 20, 60);
+    M5Cardputer.Display.setTextSize(1);
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawCenterString(
-        "Amostras " + String(capturedSamples) +
-            "  falhas " + String(failedSamples), 120, 94);
+    M5Cardputer.Display.drawString("RMS " + String(rms), 20, 81);
+
+    M5Cardputer.Display.drawFastHLine(103, 88, 113, 0x2945);
+    for (uint8_t i = 0; i < 18; ++i) {
+        const uint8_t index = (noiseHistoryPosition + i) % 18;
+        const int barHeight = max(2, static_cast<int>(noiseLevelHistory[index]) * 24 / 100);
+        const int x = 104 + i * 6;
+        M5Cardputer.Display.fillRoundRect(x, 87 - barHeight, 4,
+            barHeight, 2, noiseLevelHistory[index] ? color : 0x2945);
+    }
+
+    M5Cardputer.Display.fillRoundRect(16, 96, 208, 10, 4, uiPanel);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString(
+        "CAP " + String(capturedSamples) + "  ERR " + String(failedSamples), 20, 97);
     footer("Microfone ao vivo  `: voltar");
 }
 
@@ -467,39 +581,46 @@ inline void drawTasks(const Keys& keys) {
     frame("LISTA DE TAREFAS");
     M5Cardputer.Display.setTextColor(WHITE, BLACK);
     if (taskEditing) {
-        M5Cardputer.Display.drawString("Nova tarefa:", 14, 34);
+        M5Cardputer.Display.fillRoundRect(8, 31, 224, 60, 8, uiPanel);
+        M5Cardputer.Display.setTextColor(uiAccent, BLACK);
+        M5Cardputer.Display.drawString("NOVA TAREFA", 16, 39);
         String visible = taskDraft.length() > 29
             ? taskDraft.substring(taskDraft.length() - 29) : taskDraft;
-        M5Cardputer.Display.setTextColor(CYAN, BLACK);
-        M5Cardputer.Display.drawString(visible + "_", 14, 55);
+        M5Cardputer.Display.setTextColor(WHITE, BLACK);
+        M5Cardputer.Display.drawString(visible + "_", 16, 58);
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawString("Digite e pressione ENTER", 14, 83);
+        M5Cardputer.Display.drawString("ENTER salva  ` cancela", 16, 77);
         drawPanelFooter("DEL: apagar  `: cancelar");
         drawPanelPageIndicator(4);
         return;
     }
     if (!taskCount) {
-        M5Cardputer.Display.drawCenterString("Nenhuma tarefa", 120, 42);
+        M5Cardputer.Display.fillRoundRect(8, 34, 224, 44, 8, uiPanel);
+        M5Cardputer.Display.setTextColor(uiAccent, BLACK);
+        M5Cardputer.Display.drawCenterString("Nenhuma tarefa", 120, 52);
     }
     const uint8_t first = taskSelected >= VISIBLE_TASKS
         ? taskSelected - VISIBLE_TASKS + 1 : 0;
     const uint8_t end = min(taskCount,
         static_cast<uint8_t>(first + VISIBLE_TASKS));
     for (uint8_t i = first; i < end; ++i) {
-        const int y = 31 + (i - first) * 15;
-        if (i == taskSelected) M5Cardputer.Display.drawRoundRect(9, y - 2, 221, 14, 3, YELLOW);
-        M5Cardputer.Display.setTextColor(taskDone[i] ? DARKGREY : WHITE, BLACK);
+        const int y = 29 + (i - first) * 15;
+        const bool selected = i == taskSelected;
+        const uint16_t fundo = selected ? uiAccent : uiPanel;
+        M5Cardputer.Display.fillRoundRect(8, y, 224, 14, 4, fundo);
+        if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 14, 4, 0x2945);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : (taskDone[i] ? DARKGREY : WHITE), fundo);
         String title = (taskDone[i] ? "[x] " : "[ ] ") + taskTitles[i];
         if (title.length() > 33) title = title.substring(0, 30) + "...";
-        M5Cardputer.Display.drawString(title, 15, y);
+        M5Cardputer.Display.drawString(title, 15, y + 3);
     }
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.setTextColor(uiAccent, BLACK);
     if (taskCount) {
         M5Cardputer.Display.drawRightString(
             String(first + 1) + "-" + String(end) + "/" + String(taskCount),
             226, 22);
     }
-    M5Cardputer.Display.drawCenterString("ENTER feito  A nova  R apagar", 120, 103);
+    M5Cardputer.Display.drawCenterString("ENTER concluir  A nova  R remover", 120, 108);
     drawPanelFooter(", / : telas  ; / . : rolar");
     drawPanelPageIndicator(4);
 }

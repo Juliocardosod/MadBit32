@@ -32,6 +32,7 @@
 #include "GoogleCalendar.h"
 #include "FirmwareVersion.h"
 #include "apps/SpotifyPlayback.h"
+#include "apps/TvRemote.h"
 
 static_assert(sizeof(epd_bitmap_madbit_ironia_1) ==
                   MADBIT_FACE_WIDTH * MADBIT_FACE_HEIGHT / 8,
@@ -49,14 +50,11 @@ CalendarSettings calendarSettings;
 CalendarBrowser calendarBrowser;
 WeatherDisplay weatherDisplay;
 GoogleCalendar googleCalendar;
-String mensagemEventoAgenda;
 String tituloEventoAgendaAtual;
 String mensagemSpotifyInicio;
 String ultimaFaixaSpotifyPremiada;
 String ultimaFaixaSpotifyNoHome;
 bool eventoAgendaEmCurso = false;
-bool tituloAgendaVisivel = false;
-uint32_t proximaAlternanciaAgenda = 0;
 uint32_t proximaMensagemSpotifyHome = 0;
 uint8_t etapaMensagemSpotifyHome = 0;
 bool rodizioSpotifyHomeAtivo = false;
@@ -64,6 +62,7 @@ uint8_t indiceEventoVisivel = 0;
 AmbientNoiseRoutine rotinaBarulhoAmbiente;
 ArpeggioPlayer arpejador;
 SpotifyPlayback spotifyPlayback;
+TvRemote tvRemote;
 SpotifyPlayback spotifyNetworkWorker;
 WeatherDisplay weatherNetworkWorker;
 GoogleCalendar calendarNetworkWorker;
@@ -166,7 +165,6 @@ int32_t ultimoDiaAgendaSalvo = -1;
 int32_t ultimoDiaParte = -1;
 int8_t ultimoPeriodoDoDia = -1;
 uint32_t ultimaTentativaNtp = 0;
-String mensagemLembreteAgenda;
 String ultimoEventoLembrado;
 bool internetDisponibilidadeConhecida = false;
 bool internetEstaDisponivel = false;
@@ -186,7 +184,7 @@ uint32_t ultimaTeclaComboRiff = 0;
 const uint32_t DURACAO_REACAO_EVENTO_MS = 5000UL;
 const uint32_t DURACAO_FALA_MS = 5000UL;
 const int HOME_BUDDY_X = 48;
-const int HOME_BUDDY_Y = 4;
+const int HOME_BUDDY_Y = 18;
 bool telaInicioInicializada = false;
 int64_t minutoRelogioInicioExibido = -2;
 bool relogioInicioSincronizado = false;
@@ -568,32 +566,12 @@ void cancelarArpejoParaAfinador() {
     // A reprodução é síncrona e termina antes que o teclado seja processado.
 }
 
-const char* const opcoesMenu[] = {
-    "Status e diagnostico",
-    "Configuracoes",
-    "Pomodoro Brutal",
-    "Calendario",
-    "Oraculo do Rock",
-    "Afinador cromatico",
-    "Monitor de ruido",
-    "Diagnostico de rede",
-    "QR do repositorio GitHub"
-};
-static_assert(sizeof(opcoesMenu) / sizeof(opcoesMenu[0]) ==
-                  StateMachine::NUM_OPCOES_MENU,
-              "A lista do menu deve corresponder aos destinos do StateMachine");
-
 void desenharMoldura(const char* titulo) {
-    M5Cardputer.Display.fillScreen(BLACK);
-    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawString(titulo, 12, 9);
-    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
+    systemSettings.theme().frame(titulo);
 }
 
 void desenharRodape(const char* texto) {
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
     M5Cardputer.Display.drawString(texto, 12, 117);
 }
 
@@ -638,63 +616,26 @@ void mostrarFala(PhraseGroup grupoFrases) {
 }
 
 bool alternarTituloEventoAgenda(uint32_t agora) {
-    const bool musicaPrioritaria =
-        stateMachine.getEstado() == TELA_PRINCIPAL &&
-        spotifyPlayback.isPlaying() && spotifyPlayback.trackName().length();
     const String titulo = googleCalendar.activeEventMessage();
     if (!titulo.length()) {
         if (!eventoAgendaEmCurso) return false;
         eventoAgendaEmCurso = false;
-        tituloAgendaVisivel = false;
         tituloEventoAgendaAtual = "";
-        if (!musicaPrioritaria) {
-            falaVisivel = false;
-        } else {
-            proximaMensagemSpotifyHome = 0;
-        }
-        proximaFalaEm = agora + static_cast<uint32_t>(random(45000, 120001));
+        proximaFalaEm = agora;
         return true;
     }
 
+    const bool mudou = !eventoAgendaEmCurso ||
+                       titulo != tituloEventoAgendaAtual;
     eventoAgendaEmCurso = true;
-    if (titulo != tituloEventoAgendaAtual) {
+    if (mudou) {
         tituloEventoAgendaAtual = titulo;
-        if (!musicaPrioritaria) escolherFace(FACE_CURIOSO);
-        grupoFrasesAtual = PHRASES_AGENDA;
-        if (stateMachine.getEstado() != TELA_PRINCIPAL &&
+        if (stateMachine.getEstado() == TELA_PRINCIPAL &&
             !spotifyPlayback.isPlaying()) {
-            reacaoAppPendente = true;
-            grupoReacaoAppPendente = PHRASES_AGENDA;
+            escolherFace(FACE_CURIOSO);
         }
-        mensagemEventoAgenda = titulo;
-        tituloAgendaVisivel = true;
-        if (!musicaPrioritaria) {
-            mensagemAtual = mensagemEventoAgenda.c_str();
-            falaVisivel = true;
-        }
-        proximaAlternanciaAgenda = agora + 7000UL;
-        return !musicaPrioritaria;
     }
-    if (musicaPrioritaria) {
-        if (static_cast<int32_t>(agora - proximaAlternanciaAgenda) >= 0) {
-            proximaAlternanciaAgenda = agora + 7000UL;
-        }
-        return false;
-    }
-    if (static_cast<int32_t>(agora - proximaAlternanciaAgenda) < 0) return false;
-
-    if (tituloAgendaVisivel) {
-        tituloAgendaVisivel = false;
-        mensagemAtual = seletorFrases.choose(
-            grupoFrasesAtual, static_cast<uint32_t>(random(0, 1000000)));
-    } else {
-        tituloAgendaVisivel = true;
-        mensagemEventoAgenda = titulo;
-        mensagemAtual = mensagemEventoAgenda.c_str();
-    }
-    falaVisivel = true;
-    proximaAlternanciaAgenda = agora + 7000UL;
-    return true;
+    return mudou;
 }
 
 bool atualizarMensagemSpotifyHome(uint32_t agora) {
@@ -706,16 +647,8 @@ bool atualizarMensagemSpotifyHome(uint32_t agora) {
         rodizioSpotifyHomeAtivo = false;
         ultimaFaixaSpotifyNoHome = "";
         proximaMensagemSpotifyHome = 0;
-        if (eventoAgendaEmCurso) {
-            mensagemEventoAgenda = googleCalendar.activeEventMessage();
-            mensagemAtual = mensagemEventoAgenda.c_str();
-            tituloAgendaVisivel = true;
-            falaVisivel = mensagemEventoAgenda.length() > 0;
-            proximaAlternanciaAgenda = agora + 7000UL;
-        } else {
-            falaVisivel = false;
-            proximaFalaEm = agora;
-        }
+        falaVisivel = false;
+        proximaFalaEm = agora;
         return true;
     }
 
@@ -736,14 +669,6 @@ bool atualizarMensagemSpotifyHome(uint32_t agora) {
         if (mensagemSpotifyInicio.length()) mensagemSpotifyInicio += " - ";
         mensagemSpotifyInicio += spotifyPlayback.trackName();
         mensagemAtual = mensagemSpotifyInicio.c_str();
-    } else if (etapaMensagemSpotifyHome == 3 && eventoAgendaEmCurso) {
-        mensagemEventoAgenda = googleCalendar.activeEventMessage();
-        if (mensagemEventoAgenda.length()) {
-            mensagemAtual = mensagemEventoAgenda.c_str();
-        } else {
-            mensagemAtual = seletorFrases.choose(
-                PHRASES_MUSIC, static_cast<uint32_t>(random(0, 1000000)));
-        }
     } else {
         mensagemAtual = seletorFrases.choose(
             PHRASES_MUSIC, static_cast<uint32_t>(random(0, 1000000)));
@@ -952,24 +877,17 @@ void avisarProximoEvento(uint32_t agoraMs) {
     ultimoEventoLembrado = chave;
     humorBuddy.observe(BUDDY_MOOD_CALENDAR_REMINDER, agoraMs);
     solicitarSomNotificacao(ARPEGGIO_AGENDA, somAgendaPendente, agoraMs);
-    mensagemLembreteAgenda = String("Em ate ") + marcoTexto + " min: " +
-                             evento->title;
     if (stateMachine.getEstado() == TELA_PRINCIPAL &&
         spotifyPlayback.isPlaying()) {
         proximaMensagemSpotifyHome = 0;
     }
     mostrarAvisoBuddy("AGENDA", marcoTexto + " MIN", YELLOW, 5000UL);
-    mensagemAtual = mensagemLembreteAgenda.c_str();
-    falaVisivel = true;
-    sumirFalaEm = agoraMs + 8000UL;
-    proximaFalaEm = sumirFalaEm + 1000UL;
     escolherFace(humorBuddy.reaction(agoraMs));
-    grupoFrasesAtual = PHRASES_AGENDA;
     if (stateMachine.getEstado() == TELA_PRINCIPAL) {
         renderizarTela();
     } else {
         reacaoAppPendente = true;
-        grupoReacaoAppPendente = PHRASES_AGENDA;
+        grupoReacaoAppPendente = PHRASES_INTERACTION;
     }
 }
 
@@ -1155,7 +1073,7 @@ void desenharFraseInicio() {
         trecho.trim();
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.setTextSize(1);
-        M5Cardputer.Display.drawCenterString(trecho, 120, linha == 0 ? 108 : 120);
+        M5Cardputer.Display.drawCenterString(trecho, 120, linha == 0 ? 116 : 126);
         inicio = fim + 1;
         ++linha;
     }
@@ -1222,6 +1140,62 @@ void desenharIconeClima(int x, int y, WeatherIcon icon) {
     }
 }
 
+void desenharIconeClimaHero(int x, int y, WeatherIcon icon, uint32_t agora) {
+    const int fase = (agora / 260UL) % 4;
+    M5Cardputer.Display.fillRoundRect(x - 4, y - 3, 40, 38, 8, 0x1082);
+    uint16_t nuvem = UiTheme::color565(170, 184, 199);
+    uint16_t gota = UiTheme::color565(55, 174, 255);
+    if (icon == WEATHER_ICON_SUN) {
+        const int ajuste = fase & 1;
+        const int cx = x + 16, cy = y + 15;
+        M5Cardputer.Display.fillCircle(cx, cy, 8, UiTheme::color565(255, 194, 45));
+        M5Cardputer.Display.drawFastHLine(cx - 15 - ajuste, cy, 5, UiTheme::color565(255, 145, 35));
+        M5Cardputer.Display.drawFastHLine(cx + 11, cy, 5 + ajuste, UiTheme::color565(255, 145, 35));
+        M5Cardputer.Display.drawFastVLine(cx, cy - 15 - ajuste, 5, UiTheme::color565(255, 145, 35));
+        M5Cardputer.Display.drawFastVLine(cx, cy + 11, 5 + ajuste, UiTheme::color565(255, 145, 35));
+        M5Cardputer.Display.drawLine(cx - 12, cy - 12, cx - 9, cy - 9, UiTheme::color565(255, 145, 35));
+        M5Cardputer.Display.drawLine(cx + 9, cy + 9, cx + 12, cy + 12, UiTheme::color565(255, 145, 35));
+        return;
+    }
+    if (icon == WEATHER_ICON_MOON) {
+        M5Cardputer.Display.fillCircle(x + 17, y + 15, 11, UiTheme::color565(105, 184, 255));
+        M5Cardputer.Display.fillCircle(x + 23, y + 10, 10, 0x1082);
+        M5Cardputer.Display.drawPixel(x + 8, y + 5, WHITE);
+        M5Cardputer.Display.drawPixel(x + 28, y + 25, WHITE);
+        return;
+    }
+    if (icon == WEATHER_ICON_PARTLY_CLOUDY)
+        M5Cardputer.Display.fillCircle(x + 14, y + 12, 7, UiTheme::color565(255, 194, 45));
+    if (icon == WEATHER_ICON_SNOW) nuvem = UiTheme::color565(165, 211, 235);
+    if (icon == WEATHER_ICON_RAIN || icon == WEATHER_ICON_THUNDER)
+        nuvem = UiTheme::color565(118, 145, 173);
+    M5Cardputer.Display.fillCircle(x + 12, y + 17, 7, nuvem);
+    M5Cardputer.Display.fillCircle(x + 20, y + 13, 9, nuvem);
+    M5Cardputer.Display.fillCircle(x + 28, y + 17, 6, nuvem);
+    M5Cardputer.Display.fillRoundRect(x + 8, y + 16, 23, 9, 4, nuvem);
+    if (icon == WEATHER_ICON_RAIN) {
+        for (int i = 0; i < 3; ++i) {
+            const int dx = 11 + i * 9;
+            const int dy = 28 + ((i + fase) % 2) * 3;
+            M5Cardputer.Display.drawLine(x + dx, y + dy, x + dx - 2, y + dy + 4, gota);
+        }
+    } else if (icon == WEATHER_ICON_SNOW) {
+        for (int i = 0; i < 3; ++i) {
+            const int sx = x + 11 + i * 9;
+            const int sy = y + 30 + ((i + fase) % 2) * 2;
+            M5Cardputer.Display.drawFastHLine(sx - 2, sy, 5, WHITE);
+            M5Cardputer.Display.drawFastVLine(sx, sy - 2, 5, WHITE);
+        }
+    } else if (icon == WEATHER_ICON_THUNDER) {
+        M5Cardputer.Display.drawLine(x + 21, y + 23, x + 16, y + 30, UiTheme::color565(255, 210, 52));
+        M5Cardputer.Display.drawLine(x + 16, y + 30, x + 21, y + 30, UiTheme::color565(255, 210, 52));
+        M5Cardputer.Display.drawLine(x + 21, y + 30, x + 18, y + 35, UiTheme::color565(255, 210, 52));
+    } else if (icon == WEATHER_ICON_FOG) {
+        M5Cardputer.Display.drawFastHLine(x + 6, y + 28, 24, UiTheme::color565(122, 168, 188));
+        M5Cardputer.Display.drawFastHLine(x + 10, y + 32, 17, UiTheme::color565(122, 168, 188));
+    }
+}
+
 void desenharSino(int x, int y) {
     M5Cardputer.Display.drawRoundRect(x + 3, y + 2, 9, 10, 4, YELLOW);
     M5Cardputer.Display.drawFastHLine(x + 2, y + 11, 11, YELLOW);
@@ -1253,29 +1227,36 @@ void desenharAvisoBuddy() {
         !avisoBuddyTitulo.length()) {
         return;
     }
-    M5Cardputer.Display.drawRoundRect(192, 68, 46, 31, 3, avisoBuddyCor);
-    M5Cardputer.Display.setTextColor(avisoBuddyCor, BLACK);
-    M5Cardputer.Display.drawCenterString(avisoBuddyTitulo, 215, 72);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(avisoBuddyDetalhe, 215, 85);
+    M5Cardputer.Display.fillRoundRect(190, 69, 48, 31, 5, 0x1082);
+    M5Cardputer.Display.drawRoundRect(190, 69, 48, 31, 5, avisoBuddyCor);
+    M5Cardputer.Display.setTextColor(avisoBuddyCor, 0x1082);
+    M5Cardputer.Display.drawCenterString(avisoBuddyTitulo, 214, 74);
+    M5Cardputer.Display.setTextColor(WHITE, 0x1082);
+    M5Cardputer.Display.drawCenterString(avisoBuddyDetalhe, 214, 87);
 }
 
 void desenharProgressoBuddy() {
     char nivel[8];
     snprintf(nivel, sizeof(nivel), "LV %u", progressoBuddy.level());
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawCenterString(nivel, 216, 46);
-    M5Cardputer.Display.drawRect(198, 60, 36, 5, DARKGREY);
+    M5Cardputer.Display.fillRoundRect(195, 30, 41, 36, 5, 0x1082);
+    M5Cardputer.Display.drawRoundRect(195, 30, 41, 36, 5,
+                                      systemSettings.theme().secondary());
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), 0x1082);
+    M5Cardputer.Display.drawCenterString(nivel, 215, 37);
+    M5Cardputer.Display.drawRoundRect(199, 53, 33, 6, 2, DARKGREY);
     const uint16_t total = progressoBuddy.xpRequiredForNextLevel();
     if (total) {
         const int preenchido =
             static_cast<int>(progressoBuddy.xp()) * 34 / total;
-        M5Cardputer.Display.fillRect(199, 61, preenchido, 3, CYAN);
+        M5Cardputer.Display.fillRoundRect(200, 54, preenchido, 4, 2,
+                                          systemSettings.theme().accent());
     }
 }
 
 void desenharRelogioInicio() {
-    M5Cardputer.Display.fillRect(0, 31, 47, 37, BLACK);
+    M5Cardputer.Display.fillRoundRect(4, 30, 40, 36, 5, 0x1082);
+    M5Cardputer.Display.drawRoundRect(4, 30, 40, 36, 5,
+                                      systemSettings.theme().secondary());
 
     const time_t agora = time(nullptr);
     struct tm local;
@@ -1298,11 +1279,11 @@ void desenharRelogioInicio() {
     minutoRelogioInicioExibido = static_cast<int64_t>(agora) / 60;
 
     M5Cardputer.Display.setTextSize(1.2f);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawCenterString(hora, 23, 40);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), 0x1082);
+    M5Cardputer.Display.drawCenterString(hora, 24, 37);
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawCenterString(dia, 23, 53);
+    M5Cardputer.Display.setTextColor(WHITE, 0x1082);
+    M5Cardputer.Display.drawCenterString(dia, 24, 51);
 }
 
 void atualizarRelogioInicio() {
@@ -1314,66 +1295,68 @@ void atualizarRelogioInicio() {
     if (minuto != minutoRelogioInicioExibido) desenharRelogioInicio();
 }
 
-void desenharIndicadorFoco() {
-    const uint16_t cor = systemSettings.buddyColor();
-    const int x = 228;
-    const int y = 13;
-    M5Cardputer.Display.fillCircle(x, y, 9, cor);
-    M5Cardputer.Display.drawCircle(x, y, 9, BLACK);
-    M5Cardputer.Display.fillRect(x - 5, y - 1, 4, 2, BLACK);
-    M5Cardputer.Display.fillRect(x + 1, y - 1, 4, 2, BLACK);
-    M5Cardputer.Display.drawFastHLine(x - 2, y + 4, 5, BLACK);
-}
-
-void desenharIndicadorOrgulhoso() {
-    const uint16_t cor = systemSettings.buddyColor();
-    const int x = 228;
-    const int y = 13;
-    M5Cardputer.Display.fillCircle(x, y, 9, cor);
-    M5Cardputer.Display.drawCircle(x, y, 9, BLACK);
-    M5Cardputer.Display.drawLine(x - 6, y + 1, x - 3, y - 2, BLACK);
-    M5Cardputer.Display.drawLine(x - 3, y - 2, x, y + 1, BLACK);
-    M5Cardputer.Display.drawLine(x + 1, y + 1, x + 4, y - 2, BLACK);
-    M5Cardputer.Display.drawLine(x + 4, y - 2, x + 7, y + 1, BLACK);
-    M5Cardputer.Display.drawLine(x - 5, y + 4, x - 2, y + 6, BLACK);
-    M5Cardputer.Display.drawLine(x - 2, y + 6, x + 3, y + 6, BLACK);
-    M5Cardputer.Display.drawLine(x + 3, y + 6, x + 6, y + 4, BLACK);
-}
-
 void renderizarInicio() {
     if (!telaInicioInicializada) {
         M5Cardputer.Display.fillScreen(BLACK);
         telaInicioInicializada = true;
     }
-
-    M5Cardputer.Display.fillRect(0, 0, 48, 30, BLACK);
-    M5Cardputer.Display.fillRect(208, 0, 32, 30, BLACK);
-    M5Cardputer.Display.fillRect(
-        HOME_BUDDY_X, HOME_BUDDY_Y,
-        MADBIT_FACE_WIDTH * 3 / 2, MADBIT_FACE_HEIGHT * 3 / 2, BLACK);
-    M5Cardputer.Display.fillRect(192, 42, 48, 24, BLACK);
-    M5Cardputer.Display.fillRect(192, 68, 48, 32, BLACK);
-    M5Cardputer.Display.fillRect(0, 104, 240, 31, BLACK);
+    M5Cardputer.Display.fillRect(0, 0, 240, 20, BLACK);
+    const uint16_t acento = systemSettings.theme().accent();
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(CYAN, BLACK);
+    M5Cardputer.Display.setTextColor(
+        wifiSettings.status() == WL_CONNECTED ? acento : DARKGREY, BLACK);
+    M5Cardputer.Display.drawRightString(
+        wifiSettings.status() == WL_CONNECTED ? "WIFI" : "OFF", 236, 5);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(acento, BLACK);
     if (weatherDisplay.hasTemperature()) {
         char temperatura[8];
         snprintf(temperatura, sizeof(temperatura), "%dC", weatherDisplay.temperature());
-        M5Cardputer.Display.drawString(temperatura, 2, 2);
-        desenharIconeClima(1, 14, weatherDisplay.icon());
-    } else if (wifiSettings.status() == WL_CONNECTED) {
+        desenharIconeClima(4, 1, weatherDisplay.icon());
+        M5Cardputer.Display.drawString(temperatura, 24, 5);
+    } else {
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-        M5Cardputer.Display.drawString("--C", 2, 2);
+        M5Cardputer.Display.drawString("--C", 24, 5);
     }
-    if (wifiSettings.status() == WL_CONNECTED) {
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawRightString("WiFi", 238, 2);
+
+    M5Cardputer.Display.drawFastVLine(50, 3, 12, 0x2945);
+    if (routineSettings.enabled(ROUTINE_CALENDAR) &&
+        googleCalendar.fetched()) {
+        String descricao = googleCalendar.activeEventMessage();
+        if (!descricao.length()) {
+            const time_t agora = time(nullptr);
+            if (agora >= 1700000000) {
+                const int64_t agoraMs = static_cast<int64_t>(agora) * 1000LL;
+                const GoogleCalendar::Event* proximoEvento = nullptr;
+                for (uint8_t i = 0; i < googleCalendar.eventCount(); ++i) {
+                    const GoogleCalendar::Event& evento = googleCalendar.eventAt(i);
+                    if (evento.start > agoraMs &&
+                        (!proximoEvento || evento.start < proximoEvento->start)) {
+                        proximoEvento = &evento;
+                    }
+                }
+                if (proximoEvento)
+                    descricao = proximoEvento->time + " " + proximoEvento->title;
+            }
+        }
+        if (descricao.length() > 21)
+            descricao = descricao.substring(0, 18) + "...";
+        if (descricao.length()) {
+            M5Cardputer.Display.setTextColor(
+                systemSettings.theme().secondary(), BLACK);
+            M5Cardputer.Display.drawCenterString(descricao, 115, 5);
+        }
     }
+    M5Cardputer.Display.drawFastVLine(184, 3, 12, 0x2945);
     if (routineSettings.enabled(ROUTINE_CALENDAR) &&
         googleCalendar.hasRelevantEvents()) {
-        desenharSino(220, 15);
+        desenharSino(187, 1);
     }
     desenharRelogioInicio();
+    M5Cardputer.Display.fillRect(
+        HOME_BUDDY_X, HOME_BUDDY_Y,
+        MADBIT_FACE_WIDTH * 3 / 2, MADBIT_FACE_HEIGHT * 3 / 2, BLACK);
+    M5Cardputer.Display.fillRect(190, 69, 48, 31, BLACK);
     const FaceReaction reacaoVisual = carinhoAtivo
                                           ? FACE_MUSICA
                                           : reacaoAtual;
@@ -1387,44 +1370,46 @@ void renderizarInicio() {
     if (carinhoAtivo) desenharRostoCarinho();
     desenharProgressoBuddy();
     desenharAvisoBuddy();
+    M5Cardputer.Display.fillRect(0, 114, 240, 21, BLACK);
     desenharFraseInicio();
 }
 
 void renderizarPrevisaoClima() {
-    M5Cardputer.Display.fillScreen(BLACK);
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawString("PREVISAO DO TEMPO", 8, 4);
+    NativeApps::frame("PREVISAO DO TEMPO");
 
     String cidade = weatherSettings.city();
     if (cidade.length() > 17) cidade = cidade.substring(0, 14) + "...";
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawRightString(cidade, 232, 4);
-    M5Cardputer.Display.drawFastHLine(8, 17, 224, DARKGREY);
+    M5Cardputer.Display.drawRightString(cidade, 232, 8);
 
     if (weatherDisplay.hasTemperature()) {
-        desenharIconeClima(32, 34, weatherDisplay.icon());
-        M5Cardputer.Display.setTextColor(CYAN, BLACK);
-        M5Cardputer.Display.drawString("AGORA", 64, 23);
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.setTextSize(3);
+        M5Cardputer.Display.fillRoundRect(7, 27, 226, 40, 8,
+                                           systemSettings.theme().panel());
+        desenharIconeClimaHero(14, 29, weatherDisplay.icon(), millis());
+        M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
+        M5Cardputer.Display.drawString("AGORA", 62, 29);
+        const int temperatura = weatherDisplay.temperature();
+        const uint16_t corTemperatura = temperatura <= 8
+            ? UiTheme::color565(75, 180, 255)
+            : temperatura >= 30 ? UiTheme::color565(255, 174, 55) : WHITE;
+        M5Cardputer.Display.setTextColor(corTemperatura, BLACK);
+        M5Cardputer.Display.setTextSize(2);
         M5Cardputer.Display.drawString(
-            String(weatherDisplay.temperature()) + "C", 64, 34);
+            String(temperatura) + "C", 62, 40);
         M5Cardputer.Display.setTextSize(1);
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawString(
-            weatherDescriptionPt(weatherDisplay.icon()), 64, 60);
+            weatherDescriptionPt(weatherDisplay.icon()), 112, 48);
     } else {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawCenterString(
-            WiFi.status() == WL_CONNECTED ? "Aguardando clima" : "Wi-Fi desconectado",
-            120, 34);
+            WiFi.status() == WL_CONNECTED ? "Aguardando clima" : "Wi-Fi desconectado", 120, 37);
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
         M5Cardputer.Display.drawCenterString(
-            weatherDisplay.statusText(WiFi.status() == WL_CONNECTED), 120, 49);
+            weatherDisplay.statusText(WiFi.status() == WL_CONNECTED), 120, 51);
     }
 
-    M5Cardputer.Display.drawFastHLine(8, 70, 224, DARKGREY);
+    M5Cardputer.Display.drawFastHLine(8, 71, 224, 0x2945);
     if (!weatherDisplay.forecastCount()) {
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
         M5Cardputer.Display.drawCenterString(
@@ -1435,7 +1420,8 @@ void renderizarPrevisaoClima() {
             const WeatherForecastDay* dia = weatherDisplay.forecastDay(i);
             if (!dia) continue;
 
-            M5Cardputer.Display.setTextColor(i == 0 ? CYAN : WHITE, BLACK);
+            M5Cardputer.Display.setTextColor(
+                i == 0 ? systemSettings.theme().accent() : WHITE, BLACK);
             M5Cardputer.Display.drawCenterString(
                 i == 0 ? "HOJE" : weatherWeekdayLabel(dia->weekday),
                 centro, 73);
@@ -1456,31 +1442,157 @@ void renderizarPrevisaoClima() {
     NativeApps::drawPanelPageIndicator(2);
 }
 
-void renderizarMenu() {
-    desenharMoldura("MENU PRINCIPAL");
-    const int selecionadaAgora = stateMachine.getOpcaoSelecionada();
-    const int inicio = selecionadaAgora >= 7 ? selecionadaAgora - 6 : 0;
-    const int fim = min(inicio + 7,
-                        static_cast<int>(StateMachine::NUM_OPCOES_MENU));
-    for (int i = inicio; i < fim; ++i) {
-        const int y = 26 + (i - inicio) * 12;
-        const bool selecionada = i == selecionadaAgora;
-        if (selecionada) {
-            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 12, 3, YELLOW);
-        }
-        M5Cardputer.Display.setTextColor(selecionada ? YELLOW : WHITE, BLACK);
-        M5Cardputer.Display.drawString(selecionada ? ">" : " ", 17, y);
-        M5Cardputer.Display.drawString(opcoesMenu[i], 31, y);
+void desenharIconeMenu(char icone, int x, int y, uint16_t cor) {
+    switch (icone) {
+        case 'A':
+            M5Cardputer.Display.fillRoundRect(x, y, 5, 5, 1, cor);
+            M5Cardputer.Display.fillRoundRect(x + 8, y, 5, 5, 1, cor);
+            M5Cardputer.Display.fillRoundRect(x, y + 8, 5, 5, 1, cor);
+            M5Cardputer.Display.fillRoundRect(x + 8, y + 8, 5, 5, 1, cor);
+            break;
+        case 'S':
+            M5Cardputer.Display.drawCircle(x + 7, y + 7, 5, cor);
+            M5Cardputer.Display.fillCircle(x + 7, y + 7, 2, cor);
+            M5Cardputer.Display.drawFastHLine(x + 1, y + 7, 3, cor);
+            M5Cardputer.Display.drawFastHLine(x + 10, y + 7, 3, cor);
+            M5Cardputer.Display.drawFastVLine(x + 7, y + 1, 3, cor);
+            M5Cardputer.Display.drawFastVLine(x + 7, y + 10, 3, cor);
+            break;
+        case 'P':
+            M5Cardputer.Display.drawFastVLine(x + 1, y + 4, 9, cor);
+            M5Cardputer.Display.drawFastHLine(x + 1, y + 12, 12, cor);
+            M5Cardputer.Display.fillRect(x + 3, y + 8, 2, 4, cor);
+            M5Cardputer.Display.fillRect(x + 7, y + 5, 2, 7, cor);
+            M5Cardputer.Display.fillRect(x + 11, y + 2, 2, 10, cor);
+            break;
+        case 'O':
+            M5Cardputer.Display.drawCircle(x + 7, y + 8, 6, cor);
+            M5Cardputer.Display.drawFastHLine(x + 5, y, 5, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 8, x + 7, y + 4, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 8, x + 10, y + 9, cor);
+            break;
+        case 'C':
+            M5Cardputer.Display.drawRoundRect(x, y + 1, 14, 12, 2, cor);
+            M5Cardputer.Display.drawFastHLine(x + 1, y + 5, 12, cor);
+            M5Cardputer.Display.drawFastVLine(x + 4, y, 4, cor);
+            M5Cardputer.Display.drawFastVLine(x + 10, y, 4, cor);
+            M5Cardputer.Display.fillCircle(x + 4, y + 9, 1, cor);
+            M5Cardputer.Display.fillCircle(x + 9, y + 9, 1, cor);
+            break;
+        case 'T':
+            M5Cardputer.Display.drawRoundRect(x, y + 1, 6, 6, 1, cor);
+            M5Cardputer.Display.drawLine(x + 1, y + 4, x + 3, y + 6, cor);
+            M5Cardputer.Display.drawLine(x + 3, y + 6, x + 6, y + 2, cor);
+            M5Cardputer.Display.drawFastHLine(x + 8, y + 3, 6, cor);
+            M5Cardputer.Display.drawFastHLine(x + 8, y + 7, 6, cor);
+            M5Cardputer.Display.drawFastHLine(x + 1, y + 11, 13, cor);
+            break;
+        case 'M':
+            M5Cardputer.Display.drawFastVLine(x + 9, y + 1, 10, cor);
+            M5Cardputer.Display.drawFastHLine(x + 9, y + 1, 4, cor);
+            M5Cardputer.Display.drawLine(x + 9, y + 3, x + 4, y + 5, cor);
+            M5Cardputer.Display.fillCircle(x + 3, y + 10, 3, cor);
+            M5Cardputer.Display.fillCircle(x + 9, y + 9, 3, cor);
+            break;
+        case 'R':
+            M5Cardputer.Display.drawLine(x + 7, y, x + 13, y + 7, cor);
+            M5Cardputer.Display.drawLine(x + 13, y + 7, x + 7, y + 14, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 14, x, y + 7, cor);
+            M5Cardputer.Display.drawLine(x, y + 7, x + 7, y, cor);
+            M5Cardputer.Display.fillCircle(x + 7, y + 7, 2, cor);
+            break;
+        case 'G':
+            M5Cardputer.Display.drawFastVLine(x + 7, y + 2, 10, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 2, x + 2, y + 6, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 2, x + 12, y + 6, cor);
+            M5Cardputer.Display.drawCircle(x + 2, y + 7, 2, cor);
+            M5Cardputer.Display.drawCircle(x + 12, y + 7, 2, cor);
+            M5Cardputer.Display.drawFastHLine(x + 4, y + 12, 7, cor);
+            break;
+        case 'N':
+            M5Cardputer.Display.drawFastVLine(x + 1, y + 5, 4, cor);
+            M5Cardputer.Display.drawFastVLine(x + 4, y + 2, 10, cor);
+            M5Cardputer.Display.drawFastVLine(x + 7, y, 14, cor);
+            M5Cardputer.Display.drawFastVLine(x + 10, y + 3, 8, cor);
+            M5Cardputer.Display.drawFastVLine(x + 13, y + 5, 4, cor);
+            break;
+        case 'V':
+            M5Cardputer.Display.drawRoundRect(x, y + 3, 14, 9, 2, cor);
+            M5Cardputer.Display.drawLine(x + 4, y + 2, x + 7, y, cor);
+            M5Cardputer.Display.drawLine(x + 7, y, x + 10, y + 2, cor);
+            M5Cardputer.Display.drawFastHLine(x + 4, y + 13, 6, cor);
+            break;
+        case 'W':
+            M5Cardputer.Display.fillRect(x + 1, y + 9, 3, 4, cor);
+            M5Cardputer.Display.fillRect(x + 6, y + 5, 3, 8, cor);
+            M5Cardputer.Display.fillRect(x + 11, y + 1, 3, 12, cor);
+            break;
+        case 'Q':
+            M5Cardputer.Display.drawRect(x, y, 6, 6, cor);
+            M5Cardputer.Display.fillRect(x + 2, y + 2, 2, 2, cor);
+            M5Cardputer.Display.drawRect(x + 8, y, 6, 6, cor);
+            M5Cardputer.Display.fillRect(x + 10, y + 2, 2, 2, cor);
+            M5Cardputer.Display.drawRect(x, y + 8, 6, 6, cor);
+            M5Cardputer.Display.fillRect(x + 2, y + 10, 2, 2, cor);
+            M5Cardputer.Display.fillRect(x + 9, y + 9, 2, 2, cor);
+            M5Cardputer.Display.fillRect(x + 12, y + 12, 2, 2, cor);
+            break;
+        case 'D':
+            M5Cardputer.Display.drawCircle(x + 7, y + 7, 6, cor);
+            M5Cardputer.Display.drawLine(x + 7, y + 7, x + 11, y + 3, cor);
+            M5Cardputer.Display.fillCircle(x + 7, y + 7, 1, cor);
+            break;
+        default:
+            M5Cardputer.Display.drawCircle(x + 7, y + 7, 5, cor);
+            break;
     }
-    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+}
+
+void renderizarMenu() {
+    desenharMoldura(stateMachine.tituloMenu());
+    const int selecionadaAgora = stateMachine.getOpcaoSelecionada();
+    const int total = stateMachine.quantidadeOpcoesMenu();
+    const int linhasVisiveis = 4;
+    const int inicio = min(max(0, selecionadaAgora - 1),
+                           max(0, total - linhasVisiveis));
+    const int fim = min(inicio + linhasVisiveis, total);
+    const bool launcher = total <= 3;
+    const int altura = launcher ? 24 : 20;
+    const int passo = launcher ? 29 : 22;
+    const int topo = launcher ? 28 : 25;
+    for (int i = inicio; i < fim; ++i) {
+        const int y = topo + (i - inicio) * passo;
+        const bool selecionada = i == selecionadaAgora;
+        const uint16_t fundo = selecionada
+            ? systemSettings.theme().accent() : systemSettings.theme().panel();
+        const uint16_t corIcone = selecionada
+            ? BLACK : systemSettings.theme().accent();
+        M5Cardputer.Display.fillRoundRect(8, y, 224, altura, 6, fundo);
+        if (!selecionada)
+            M5Cardputer.Display.drawRoundRect(8, y, 224, altura, 6, 0x2945);
+        desenharIconeMenu(stateMachine.iconeOpcaoMenu(i), 15,
+                          y + (altura - 14) / 2, corIcone);
+        M5Cardputer.Display.setTextColor(selecionada ? BLACK : WHITE,
+                                         fundo);
+        M5Cardputer.Display.drawString(stateMachine.nomeOpcaoMenu(i),
+                                       38, y + (altura - 8) / 2);
+        M5Cardputer.Display.setTextColor(selecionada ? BLACK : systemSettings.theme().accent(), fundo);
+        M5Cardputer.Display.drawRightString(selecionada ? ">" : "+",
+                                             224, y + (altura - 8) / 2);
+    }
+    M5Cardputer.Display.setTextColor(systemSettings.theme().secondary(), BLACK);
     M5Cardputer.Display.drawRightString(
-        String(selecionadaAgora + 1) + "/" + String(StateMachine::NUM_OPCOES_MENU),
-        226, 107);
-    desenharRodape(";/.: mover  ENTER: abrir");
+        String(selecionadaAgora + 1) + "/" + String(total), 231, 8);
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString(
+        stateMachine.nivelAtualMenu() == 0
+            ? ";/.: escolher  ENTER: abrir  `: fechar"
+            : ";/.: escolher  ENTER: abrir  `: voltar",
+        12, 121);
 }
 
 void desenharNavegacaoStatus() {
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
     M5Cardputer.Display.drawCenterString(paginaStatusSelecionada == 2
         ? ";/. lista   ,/ telas   ESC voltar"
         : ", /: trocar tela   ESC: voltar", 120, 117);
@@ -1542,7 +1654,7 @@ void renderizarStatusDiagnostico() {
 
 void renderizarStatusXp() {
     desenharMoldura("STATUS / XP");
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
 
     char linha[48];
     const uint16_t xpNecessario = progressoBuddy.xpRequiredForNextLevel();
@@ -1600,7 +1712,7 @@ void renderizarStatusXp() {
 
 void renderizarStatusConquistas() {
     desenharMoldura("STATUS / CONQUISTAS");
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
     char titulo[40];
     snprintf(titulo, sizeof(titulo), "Desbloqueadas: %u/%u",
              static_cast<unsigned int>(
@@ -1662,49 +1774,45 @@ void renderizarStatus() {
 }
 
 void renderizarConfiguracoes() {
-    M5Cardputer.Display.fillScreen(BLACK);
-    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    desenharMoldura("CONFIGURACOES");
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawString("CONFIGURACOES", 12, 9);
-    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
     const char* const categories[] = {
         "Rede", "Sistema", "Aplicativos", "Rotinas"
     };
     for (uint8_t row = 0; row < 4; ++row) {
-        const int y = 32 + row * 16;
+        const int y = 30 + row * 19;
         const bool selected = row == categoriaConfiguracoesSelecionada;
-        if (selected) {
-            M5Cardputer.Display.drawRoundRect(10, y - 2, 220, 16, 3, YELLOW);
-        }
-        M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
-        M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
-        M5Cardputer.Display.drawString(categories[row], 32, y);
+        const uint16_t fundo = selected ? systemSettings.theme().accent()
+                                        : systemSettings.theme().panel();
+        M5Cardputer.Display.fillRoundRect(8, y, 224, 17, 5, fundo);
+        if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 17, 5, 0x2945);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+        M5Cardputer.Display.drawString(categories[row], 17, y + 5);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : systemSettings.theme().accent(), fundo);
+        M5Cardputer.Display.drawRightString(selected ? ">" : "+", 222, y + 5);
     }
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawString(";/.: mover  ENTER abrir  `: voltar", 12, 117);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
+    M5Cardputer.Display.drawString(";/.: navegar  ENTER: abrir", 12, 117);
 }
 
 void renderizarConfiguracoesApps() {
-    M5Cardputer.Display.fillScreen(BLACK);
-    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
+    desenharMoldura("APLICATIVOS");
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
-    M5Cardputer.Display.drawString("APLICATIVOS", 12, 9);
-    M5Cardputer.Display.drawFastHLine(10, 21, 220, DARKGREY);
     const char* const apps[] = {"Clima", "Google Agenda"};
     for (uint8_t row = 0; row < 2; ++row) {
-        const int y = 48 + row * 26;
+        const int y = 39 + row * 30;
         const bool selected = row == categoriaAppsSelecionada;
-        if (selected) {
-            M5Cardputer.Display.drawRoundRect(10, y - 3, 220, 20, 3, YELLOW);
-        }
-        M5Cardputer.Display.setTextColor(selected ? YELLOW : WHITE, BLACK);
-        M5Cardputer.Display.drawString(selected ? ">" : " ", 16, y);
-        M5Cardputer.Display.drawString(apps[row], 32, y);
+        const uint16_t fundo = selected ? systemSettings.theme().accent()
+                                        : systemSettings.theme().panel();
+        M5Cardputer.Display.fillRoundRect(8, y, 224, 22, 6, fundo);
+        if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 22, 6, 0x2945);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+        M5Cardputer.Display.drawString(apps[row], 18, y + 7);
+        M5Cardputer.Display.setTextColor(selected ? BLACK : systemSettings.theme().accent(), fundo);
+        M5Cardputer.Display.drawRightString(selected ? ">" : "+", 222, y + 7);
     }
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawString(";/.: mover  ENTER abrir  `: voltar", 12, 117);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
+    M5Cardputer.Display.drawString(";/.: navegar  ENTER: abrir", 12, 117);
 }
 
 bool telaDeConfiguracoes(EstadoTela tela) {
@@ -1720,15 +1828,19 @@ void renderizarAgenda() {
     calendarSettings.draw(googleCalendar.statusMessage(
         routineSettings.enabled(ROUTINE_CALENDAR),
         wifiSettings.status() == WL_CONNECTED,
-        configurada));
+        configurada), systemSettings.theme());
 }
 
 void renderizarEventosHoje() {
     desenharMoldura("EVENTOS DE HOJE");
     if (!routineSettings.enabled(ROUTINE_CALENDAR)) {
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.drawString("Agenda desativada", 16, 48);
+        M5Cardputer.Display.fillRoundRect(8, 34, 224, 42, 8,
+                                           systemSettings.theme().panel());
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawCenterString("Agenda desativada", 120, 50);
     } else if (!googleCalendar.fetched()) {
+        M5Cardputer.Display.fillRoundRect(8, 34, 224, 42, 8,
+                                           systemSettings.theme().panel());
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         String status = googleCalendar.statusMessage(
             routineSettings.enabled(ROUTINE_CALENDAR),
@@ -1736,10 +1848,12 @@ void renderizarEventosHoje() {
             String(GOOGLE_CALENDAR_ENDPOINT).length() &&
                 String(GOOGLE_CALENDAR_KEY).length());
         if (status.length() > 30) status = status.substring(0, 27) + "...";
-        M5Cardputer.Display.drawString(status, 16, 48);
+        M5Cardputer.Display.drawCenterString(status, 120, 50);
     } else if (!googleCalendar.eventCount()) {
-        M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.drawString("Nenhum evento hoje", 16, 48);
+        M5Cardputer.Display.fillRoundRect(8, 34, 224, 42, 8,
+                                           systemSettings.theme().panel());
+        M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
+        M5Cardputer.Display.drawCenterString("Nenhum evento hoje", 120, 50);
     } else {
         const uint8_t count = googleCalendar.eventCount();
         if (indiceEventoVisivel >= count) indiceEventoVisivel = count - 1;
@@ -1748,17 +1862,22 @@ void renderizarEventosHoje() {
                 googleCalendar.eventAt(indiceEventoVisivel + row);
             const String hora = event.time;
             String titulo = event.title;
-            if (titulo.length() > 22) titulo = titulo.substring(0, 20) + "..";
-            M5Cardputer.Display.setTextColor(CYAN, BLACK);
-            M5Cardputer.Display.drawString(hora, 12, 29 + row * 16);
-            M5Cardputer.Display.setTextColor(WHITE, BLACK);
-            M5Cardputer.Display.drawString(titulo, 55, 29 + row * 16);
+            if (titulo.length() > 25) titulo = titulo.substring(0, 22) + "...";
+            const int y = 28 + row * 16;
+            const bool selected = row == 0;
+            const uint16_t fundo = selected ? systemSettings.theme().accent()
+                                            : systemSettings.theme().panel();
+            M5Cardputer.Display.fillRoundRect(8, y, 224, 15, 5, fundo);
+            if (!selected) M5Cardputer.Display.drawRoundRect(8, y, 224, 15, 5, 0x2945);
+            M5Cardputer.Display.setTextColor(selected ? BLACK : systemSettings.theme().secondary(), fundo);
+            M5Cardputer.Display.drawRightString(hora, 66, y + 4);
+            M5Cardputer.Display.setTextColor(selected ? BLACK : WHITE, fundo);
+            M5Cardputer.Display.drawString(titulo, 74, y + 4);
         }
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
         M5Cardputer.Display.drawString(
             String(indiceEventoVisivel + 1) + "/" + String(count) +
-                " ;/. rolar  R atualizar",
-            12, 108);
+                "  ;/. rolar  R atualizar", 12, 111);
     }
     NativeApps::drawPanelFooter(", / : telas  `: Buddy");
     NativeApps::drawPanelPageIndicator(3);
@@ -1770,41 +1889,54 @@ String limitarTextoSpotify(const String& texto, size_t maximo) {
 }
 
 void renderizarSpotify() {
-    M5Cardputer.Display.fillScreen(BLACK);
+    NativeApps::frame("SPOTIFY");
     M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.drawString("SPOTIFY", 8, 5);
-    M5Cardputer.Display.drawFastHLine(8, 18, 224, DARKGREY);
+    M5Cardputer.Display.fillRoundRect(8, 29, 224, 74, 9,
+                                       systemSettings.theme().panel());
 
     if (spotifyPlayback.artworkSize()) {
         M5Cardputer.Display.drawJpg(spotifyPlayback.artworkData(),
-            spotifyPlayback.artworkSize(), 10, 30, 70, 70, 0, 0, 1.0f);
+            spotifyPlayback.artworkSize(), 15, 35, 60, 60, 0, 0, 1.0f);
     } else {
-        M5Cardputer.Display.drawRoundRect(10, 30, 70, 70, 3, GREEN);
-        M5Cardputer.Display.setTextColor(GREEN, BLACK);
-        M5Cardputer.Display.drawCenterString("SPOTIFY", 45, 59);
+        M5Cardputer.Display.fillRoundRect(15, 35, 60, 60, 7,
+                                           systemSettings.theme().accent());
+        M5Cardputer.Display.setTextColor(BLACK, systemSettings.theme().accent());
+        M5Cardputer.Display.drawCenterString("PLAY", 45, 59);
     }
 
     if (spotifyPlayback.trackName().length()) {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
         M5Cardputer.Display.drawString(
-            limitarTextoSpotify(spotifyPlayback.trackName(), 23), 91, 39);
-        M5Cardputer.Display.setTextColor(CYAN, BLACK);
+            limitarTextoSpotify(spotifyPlayback.trackName(), 23), 86, 40);
+        M5Cardputer.Display.setTextColor(systemSettings.theme().secondary(), BLACK);
         M5Cardputer.Display.drawString(
-            limitarTextoSpotify(spotifyPlayback.artistName(), 22), 91, 57);
-        M5Cardputer.Display.setTextColor(
-            spotifyPlayback.isPlaying() ? GREEN : YELLOW, BLACK);
-        M5Cardputer.Display.drawString(
-            spotifyPlayback.isPlaying() ? "TOCANDO" : "PAUSADO", 91, 77);
+            limitarTextoSpotify(spotifyPlayback.artistName(), 22), 86, 58);
+        const bool tocando = spotifyPlayback.isPlaying();
+        const uint16_t estado = tocando ? systemSettings.theme().accent() : 0x2945;
+        M5Cardputer.Display.fillRoundRect(86, 77, 73, 16, 5, estado);
+        M5Cardputer.Display.setTextColor(tocando ? BLACK : WHITE, estado);
+        M5Cardputer.Display.drawCenterString(tocando ? "TOCANDO" : "PAUSADO", 122, 82);
+        if (tocando) {
+            const int fase = (millis() / 180UL) % 3;
+            for (int i = 0; i < 4; ++i) {
+                const int altura = 3 + ((i + fase) % 3) * 3;
+                M5Cardputer.Display.fillRoundRect(177 + i * 9, 91 - altura,
+                    4, altura, 2, systemSettings.theme().accent());
+            }
+        }
     } else {
         M5Cardputer.Display.setTextColor(WHITE, BLACK);
-        M5Cardputer.Display.drawString("Nenhuma faixa", 91, 43);
+        M5Cardputer.Display.drawString("Nenhuma faixa", 86, 48);
+        M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+        M5Cardputer.Display.drawString("Conecte sua conta", 86, 65);
     }
     M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
-    M5Cardputer.Display.drawCenterString(spotifyPlayback.status(), 120, 104);
+    M5Cardputer.Display.drawString(limitarTextoSpotify(spotifyPlayback.status(), 36), 12, 108);
     NativeApps::drawPanelFooter("; anterior  ENTER play/pause  . proxima");
     NativeApps::drawPanelPageIndicator(5);
 }
+
+void desenharEfeitoClimaCalendario();
 
 void renderizarCalendario() {
     const CalendarDate& selecionada = calendarBrowser.selectedDate();
@@ -1840,10 +1972,13 @@ void renderizarCalendario() {
                 if (!event) continue;
                 String titulo = event->title;
                 if (titulo.length() > 24) titulo = titulo.substring(0, 21) + "...";
-                M5Cardputer.Display.setTextColor(CYAN, BLACK);
-                M5Cardputer.Display.drawString(event->time, 12, 31 + row * 17);
+                const int y = 28 + row * 18;
+                M5Cardputer.Display.fillRoundRect(8, y, 224, 16, 5,
+                    systemSettings.theme().panel());
+                M5Cardputer.Display.setTextColor(systemSettings.theme().secondary(), BLACK);
+                M5Cardputer.Display.drawString(event->time, 14, y + 4);
                 M5Cardputer.Display.setTextColor(WHITE, BLACK);
-                M5Cardputer.Display.drawString(titulo, 66, 31 + row * 17);
+                M5Cardputer.Display.drawString(titulo, 66, y + 4);
             }
         }
         M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
@@ -1870,7 +2005,7 @@ void renderizarCalendario() {
     char tituloMes[24];
     snprintf(tituloMes, sizeof(tituloMes), "%s %u", meses[selecionada.month - 1],
              static_cast<unsigned int>(selecionada.year));
-    M5Cardputer.Display.setTextColor(YELLOW, BLACK);
+    M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
     M5Cardputer.Display.drawCenterString(tituloMes, 120, 25);
 
     static const char* const diasSemana[] = {"D", "S", "T", "Q", "Q", "S", "S"};
@@ -1893,14 +2028,17 @@ void renderizarCalendario() {
         const bool escolhido = dia == selecionada.day;
         const uint8_t eventos = calendarBrowser.eventCountForDay(dia);
         if (escolhido) {
-            M5Cardputer.Display.drawRoundRect(
-                centroX - 12, centroY - 2, 24, 12, 2, YELLOW);
+            M5Cardputer.Display.fillRoundRect(
+                centroX - 12, centroY - 2, 24, 12, 4,
+                systemSettings.theme().accent());
         }
         M5Cardputer.Display.setTextColor(
-            eventos ? CYAN : (escolhido ? YELLOW : WHITE), BLACK);
+            escolhido ? BLACK : (eventos ? systemSettings.theme().secondary() : WHITE),
+            escolhido ? systemSettings.theme().accent() : BLACK);
         M5Cardputer.Display.drawCenterString(String(dia), centroX, centroY);
         if (eventos) {
-            M5Cardputer.Display.drawPixel(centroX, centroY + 8, YELLOW);
+            M5Cardputer.Display.drawPixel(centroX, centroY + 8,
+                                          systemSettings.theme().secondary());
         }
     }
 
@@ -1917,6 +2055,27 @@ void renderizarCalendario() {
         M5Cardputer.Display.drawString(status, 12, 103);
     }
     desenharRodape("FN+,/. mes  ,/. dia  ;/. sem  ENTER");
+    desenharEfeitoClimaCalendario();
+}
+
+void desenharEfeitoClimaCalendario() {
+    M5Cardputer.Display.fillRect(207, 23, 28, 16, BLACK);
+    const WeatherIcon efeito = weatherDisplay.icon();
+    if (!weatherDisplay.hasTemperature() ||
+        (efeito != WEATHER_ICON_RAIN && efeito != WEATHER_ICON_SNOW)) return;
+    const int fase = (millis() / 220UL) % 3;
+    const uint16_t cor = efeito == WEATHER_ICON_RAIN
+        ? UiTheme::color565(55, 174, 255) : UiTheme::color565(165, 211, 235);
+    for (int i = 0; i < 3; ++i) {
+        const int x = 212 + i * 8;
+        const int y = 26 + ((i + fase) % 2) * 5;
+        if (efeito == WEATHER_ICON_RAIN)
+            M5Cardputer.Display.drawLine(x, y, x - 2, y + 4, cor);
+        else {
+            M5Cardputer.Display.drawFastHLine(x - 2, y, 5, cor);
+            M5Cardputer.Display.drawFastVLine(x, y - 2, 5, cor);
+        }
+    }
 }
 
 void renderizarAplicativo(const char* titulo, const char* linha1,
@@ -1929,6 +2088,9 @@ void renderizarAplicativo(const char* titulo, const char* linha1,
 }
 
 void renderizarTela() {
+    NativeApps::setTheme(systemSettings.theme().accent(),
+                         systemSettings.theme().secondary(),
+                         systemSettings.theme().panel());
     const EstadoTela tela = stateMachine.getEstado();
     if (tela != TELA_PRINCIPAL) {
         telaInicioInicializada = false;
@@ -1950,7 +2112,7 @@ void renderizarTela() {
             renderizarConfiguracoes();
             break;
         case TELA_CONFIG_REDE:
-            wifiSettings.draw();
+            wifiSettings.draw(systemSettings.theme());
             break;
         case TELA_CONFIG_SISTEMA:
             systemSettings.draw();
@@ -1959,10 +2121,10 @@ void renderizarTela() {
             renderizarConfiguracoesApps();
             break;
         case TELA_CONFIG_ROTINAS:
-            routineSettings.draw();
+            routineSettings.draw(systemSettings.theme());
             break;
         case TELA_CONFIG_CLIMA:
-            weatherSettings.draw();
+            weatherSettings.draw(systemSettings.theme());
             break;
         case TELA_AGENDA:
             renderizarAgenda();
@@ -1976,6 +2138,9 @@ void renderizarTela() {
         case TELA_CALENDARIO:
             renderizarCalendario();
             break;
+        case TELA_TV:
+            tvRemote.draw(systemSettings.theme());
+            break;
         case TELA_POMODORO:
             NativeApps::drawPomodoro(millis());
             break;
@@ -1986,6 +2151,7 @@ void renderizarTela() {
             NativeApps::drawTuner();
             break;
         case TELA_RUIDO:
+            NativeApps::resetNoiseMonitorFrame();
             NativeApps::drawNoiseMonitor(rotinaBarulhoAmbiente.rms(),
                 rotinaBarulhoAmbiente.ready(),
                 rotinaBarulhoAmbiente.noiseStateKnown(),
@@ -2059,7 +2225,7 @@ void processarRotinas() {
                              !internetEstaDisponivel;
     const uint32_t inatividadeMs = agora - ultimaInteracaoUsuario;
 
-    if (!eventoAgendaEmCurso && falaVisivel &&
+    if (falaVisivel &&
         static_cast<int32_t>(agora - sumirFalaEm) >= 0) {
         falaVisivel = false;
         mudou = true;
@@ -2127,7 +2293,7 @@ void processarRotinas() {
 
         if (routineSettings.enabled(ROUTINE_IDLE_BUDDY) &&
             !spotifyPlayback.isPlaying() &&
-            !eventoAgendaEmCurso && !carinhoAtivo &&
+            !carinhoAtivo &&
             static_cast<int32_t>(agora - proximaFalaEm) >= 0) {
             if (grupoFrasesAtual == PHRASES_TIME) {
                 const time_t agoraLocal = time(nullptr);
@@ -2246,6 +2412,46 @@ void atualizarIdadePelaBateria() {
     }
 }
 
+void renderizarTelaBoot(uint8_t progresso, const char* estado,
+                        uint16_t acento) {
+    if (progresso > 100) progresso = 100;
+    M5Cardputer.Display.fillScreen(BLACK);
+    M5Cardputer.Display.drawRoundRect(5, 5, 230, 125, 9, 0x2945);
+    M5Cardputer.Display.drawRoundRect(8, 8, 224, 119, 7, acento);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(acento, BLACK);
+    M5Cardputer.Display.drawString("MADBIT // BOOT", 17, 16);
+    M5Cardputer.Display.drawRightString("ESP32-S3", 222, 16);
+    M5Cardputer.Display.drawFastHLine(17, 30, 206, 0x2945);
+
+    const int onda[] = {4, 9, 14, 7, 11};
+    for (uint8_t i = 0; i < sizeof(onda) / sizeof(onda[0]); ++i) {
+        const int x = 40 + i * 5;
+        const int altura = onda[i];
+        M5Cardputer.Display.fillRoundRect(
+            x, 56 - altura / 2, 3, altura, 1, acento);
+    }
+    M5Cardputer.Display.setTextSize(2);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawCenterString("MADBIT32", 120, 43);
+    M5Cardputer.Display.setTextSize(1);
+    M5Cardputer.Display.setTextColor(acento, BLACK);
+    M5Cardputer.Display.drawCenterString("ROCK + CODE", 120, 68);
+
+    M5Cardputer.Display.setTextColor(DARKGREY, BLACK);
+    M5Cardputer.Display.drawString("CARREGANDO SISTEMA", 20, 82);
+    M5Cardputer.Display.setTextColor(WHITE, BLACK);
+    M5Cardputer.Display.drawRightString(String(progresso) + "%", 220, 82);
+    M5Cardputer.Display.drawRoundRect(19, 95, 202, 9, 4, 0x2945);
+    const int preenchido = static_cast<int>(progresso) * 198 / 100;
+    if (preenchido > 0) {
+        M5Cardputer.Display.fillRoundRect(
+            21, 97, preenchido, 5, 2, acento);
+    }
+    M5Cardputer.Display.setTextColor(acento, BLACK);
+    M5Cardputer.Display.drawCenterString(estado, 120, 111);
+}
+
 void setup() {
     auto cfg = M5.config();
     // O fallback padrão do M5Unified para ESP32-S3 é AtomS3Lite; isso
@@ -2254,8 +2460,17 @@ void setup() {
     cfg.internal_mic = true;
     cfg.internal_spk = true;
     M5Cardputer.begin(cfg, true);
+    M5Cardputer.Display.setRotation(1);
+    renderizarTelaBoot(8, "INICIALIZANDO HARDWARE", UiTheme::color565(78, 235, 145));
     wifiSettings.begin();
     systemSettings.begin(armazenamentoProgressoSD);
+    M5Cardputer.Display.setBrightness(systemSettings.brightness());
+    renderizarTelaBoot(32, "CARREGANDO CONFIGURACOES",
+                       systemSettings.theme().accent());
+    NativeApps::setTheme(systemSettings.theme().accent(),
+                         systemSettings.theme().secondary(),
+                         systemSettings.theme().panel());
+    tvRemote.begin();
     statusLed.begin();
     weatherSettings.begin();
     routineSettings.begin(GOOGLE_CALENDAR_ENABLED);
@@ -2327,19 +2542,9 @@ void setup() {
     bateriaInicializada = idadeBateriaAtual != BATTERY_AGE_UNKNOWN;
     ultimaLeituraBateria = millis();
 
-    M5Cardputer.Display.setRotation(1);
-    M5Cardputer.Display.setBrightness(systemSettings.brightness());
     atualizarAvisoEProgressoBuddy(millis());
-    M5Cardputer.Display.fillScreen(BLACK);
-
-    M5Cardputer.Display.drawRect(2, 2, 236, 131, WHITE);
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.setTextSize(2);
-    M5Cardputer.Display.drawString("MADBIT32", 60, 34);
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.setTextColor(WHITE, BLACK);
-    M5Cardputer.Display.drawString("Iniciando sistema...", 58, 75);
-    delay(700);
+    renderizarTelaBoot(100, "SISTEMA PRONTO", systemSettings.theme().accent());
+    delay(350);
 
     randomSeed(micros());
     ultimaReacaoIdle = millis();
@@ -2537,7 +2742,9 @@ void loop() {
             wifiSettings.handle(teclas, keyUp, keyDown);
             redesenhar = true;
         } else if (tela == TELA_CONFIG_CLIMA && weatherSettings.editing()) {
-            weatherSettings.handle(teclas);
+            const String cidadeAnterior = weatherSettings.city();
+            weatherSettings.handle(teclas, keyUp, keyDown);
+            if (weatherSettings.city() != cidadeAnterior) weatherRefreshPending = true;
             redesenhar = true;
         } else if (tela == TELA_TAREFAS && NativeApps::tasksEditing()) {
             NativeApps::handleTaskKeys(teclas, keyUp, keyDown, keyEscape,
@@ -2569,6 +2776,9 @@ void loop() {
                 }
                 redesenhar = true;
             }
+        } else if (tela == TELA_TV) {
+            redesenhar = tvRemote.handle(teclas, keyUp, keyDown, keyLeft,
+                keyRight, teclas.enter, millis());
         } else if (tela == TELA_CALENDARIO) {
             const bool moveUp = keyUp || KeyboardControls::up(teclas, 0);
             const bool moveDown = keyDown || KeyboardControls::down(teclas, 0);
@@ -2668,10 +2878,12 @@ void loop() {
             redesenhar = true;
         } else if (tela == TELA_MENU) {
             if (KeyboardControls::up(teclas, 0) || keyUp) {
-                stateMachine.opcaoAnteriorMenu();
+                stateMachine.opcaoAnteriorMenu(
+                    stateMachine.quantidadeOpcoesMenu());
                 redesenhar = true;
             } else if (KeyboardControls::down(teclas, 0) || keyDown) {
-                stateMachine.proximaOpcaoMenu();
+                stateMachine.proximaOpcaoMenu(
+                    stateMachine.quantidadeOpcoesMenu());
                 redesenhar = true;
             }
             if ((teclas.enter || KeyboardControls::right(teclas, 0)) &&
@@ -2750,7 +2962,9 @@ void loop() {
                 redesenhar = true;
             }
         } else if (tela == TELA_CONFIG_CLIMA) {
-            redesenhar = weatherSettings.handle(teclas);
+            const String cidadeAnterior = weatherSettings.city();
+            redesenhar = weatherSettings.handle(teclas, keyUp, keyDown);
+            if (weatherSettings.city() != cidadeAnterior) weatherRefreshPending = true;
         } else if (tela == TELA_AGENDA) {
             redesenhar = calendarSettings.handle(
                 teclas, keyLeft, keyRight);
@@ -2766,13 +2980,15 @@ void loop() {
     const uint32_t agora = millis();
     if (wifiSettings.update() &&
         stateMachine.getEstado() == TELA_CONFIG_REDE) {
-        wifiSettings.draw();
+        wifiSettings.draw(systemSettings.theme());
     }
     static uint32_t ultimaAtualizacaoPomodoro = 0;
     static uint32_t ultimaAtualizacaoWifiTela = 0;
     static uint32_t ultimaAtualizacaoAgendaTela = 0;
     static uint32_t ultimaAtualizacaoEventosTela = 0;
     static uint32_t ultimaAtualizacaoRuidoTela = 0;
+    static uint32_t ultimaAnimacaoCalendario = 0;
+    static uint32_t ultimaAnimacaoClima = 0;
     if (stateMachine.getEstado() == TELA_POMODORO &&
         agora - ultimaAtualizacaoPomodoro >= 1000UL) {
         ultimaAtualizacaoPomodoro = agora;
@@ -2787,11 +3003,8 @@ void loop() {
             mostrarFalaTexto("Foco concluido. Mais um riff pro setlist.");
         }
         if (static_cast<int32_t>(orgulhoPomodoroAte - agora) > 0) {
-            desenharIndicadorOrgulhoso();
-            M5Cardputer.Display.setTextColor(systemSettings.buddyColor(), BLACK);
+            M5Cardputer.Display.setTextColor(systemSettings.theme().accent(), BLACK);
             M5Cardputer.Display.drawCenterString("Ciclo concluido!", 120, 108);
-        } else {
-            desenharIndicadorFoco();
         }
         
     } else if (stateMachine.getEstado() == TELA_AFINADOR) {
@@ -2830,7 +3043,20 @@ void loop() {
     } else if (stateMachine.getEstado() == TELA_CONFIG_REDE &&
                !wifiSettings.editing() && agora - ultimaAtualizacaoWifiTela >= 1000UL) {
         ultimaAtualizacaoWifiTela = agora;
-        wifiSettings.draw();
+        wifiSettings.draw(systemSettings.theme());
+    } else if (stateMachine.getEstado() == TELA_PREVISAO &&
+               weatherDisplay.hasTemperature() &&
+               agora - ultimaAnimacaoClima >= 260UL) {
+        ultimaAnimacaoClima = agora;
+        desenharIconeClimaHero(14, 29, weatherDisplay.icon(), agora);
+    } else if (stateMachine.getEstado() == TELA_CALENDARIO &&
+               calendarBrowser.view() == CalendarBrowser::MONTH_VIEW &&
+               weatherDisplay.hasTemperature() &&
+               (weatherDisplay.icon() == WEATHER_ICON_RAIN ||
+                weatherDisplay.icon() == WEATHER_ICON_SNOW) &&
+               agora - ultimaAnimacaoCalendario >= 220UL) {
+        ultimaAnimacaoCalendario = agora;
+        desenharEfeitoClimaCalendario();
     }
 
     scheduleBackgroundNetwork(millis(),
